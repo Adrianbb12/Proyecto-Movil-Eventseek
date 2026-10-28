@@ -4,6 +4,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../models/event.dart';
+import '../services/event_service.dart';
 import '../theme/app_theme.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -22,75 +23,45 @@ class _HomeScreenState extends State<HomeScreen> {
 
   LatLng? _me;
   String? _locMessage;
+  String? _eventsMessage;
+  bool _loadingEvents = true;
   bool _splitMode = true;
   int _chip = 0;
   int _tab = 0;
   List<EventModel> _events = [];
+  final _eventService = EventService();
 
   final _chips = const [
     'Destacados',
-    'Música en Vivo',
-    'Electrónica',
+    'Deportes',
     'Fiestas',
-    'Arte',
+    'Convenciones',
+    'Juegos de mesa',
   ];
 
   @override
   void initState() {
     super.initState();
-    _events = _buildEvents(_fallback);
+    _loadEvents();
     _locate();
   }
 
-  // Eventos de ejemplo colocados alrededor de la ubicación.
-  // Cuando tengas backend, reemplaza esto por tus eventos reales.
-  List<EventModel> _buildEvents(LatLng c) {
-    LatLng off(double dLat, double dLng) =>
-        LatLng(c.latitude + dLat, c.longitude + dLng);
-    return [
-      EventModel(
-        id: '1',
-        name: 'Neon Horizon Music Fest',
-        description:
-            'La experiencia audiovisual de synthwave y techno más potente del año con artistas internacionales.',
-        place: 'Parc del Fòrum',
-        dateLabel: 'Viernes, 24 Oct · 21:30 hrs',
-        priceLabel: 'Desde 35€',
-        category: 'Electrónica',
-        position: off(0.006, 0.004),
-        trending: true,
-      ),
-      EventModel(
-        id: '2',
-        name: 'Acoustic Speakeasy Sessions',
-        description: 'Música acústica íntima en un bar secreto.',
-        place: 'El Bom · Bar Sauvage',
-        dateLabel: 'Hoy 19:00',
-        priceLabel: 'Gratis',
-        category: 'Música en Vivo',
-        position: off(-0.004, 0.006),
-      ),
-      EventModel(
-        id: '3',
-        name: 'Mixology & Vinyl Grooves',
-        description: 'Cócteles de autor con sets de vinilo en vivo.',
-        place: 'Paradiso Lab',
-        dateLabel: 'Mañana 22:00',
-        priceLabel: '15€',
-        category: 'Fiestas',
-        position: off(0.003, -0.007),
-      ),
-      EventModel(
-        id: '4',
-        name: 'Jazz Under the Stars',
-        description: 'Noche de jazz al aire libre.',
-        place: 'Terraza Central',
-        dateLabel: 'Sábado 20:00',
-        priceLabel: '10€',
-        category: 'Música en Vivo',
-        position: off(-0.007, -0.003),
-      ),
-    ];
+  Future<void> _loadEvents() async {
+    try {
+      final events = await _eventService.fetchUpcomingEvents();
+      if (!mounted) return;
+      setState(() {
+        _events = events;
+        _eventsMessage = null;
+        _loadingEvents = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _eventsMessage = 'No se pudieron cargar los eventos: $error';
+        _loadingEvents = false;
+      });
+    }
   }
 
   Future<void> _locate() async {
@@ -120,7 +91,6 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         _me = me;
         _locMessage = null;
-        _events = _buildEvents(me);
       });
       if (_mapReady) _map.move(me, 14.5);
     } catch (_) {
@@ -137,15 +107,17 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   List<EventModel> get _filtered {
-    if (_chip == 0) return _events;
+    if (_chip == 0) return _events.where((e) => e.trending).toList();
     final cat = _chips[_chip];
     return _events.where((e) => e.category == cat).toList();
   }
 
   @override
   Widget build(BuildContext context) {
-    final featured = _events.firstWhere((e) => e.trending,
-        orElse: () => _events.first);
+    final featuredEvents = _events.where((e) => e.trending).toList();
+    final featured = featuredEvents.isNotEmpty
+        ? featuredEvents.first
+        : (_events.isEmpty ? null : _events.first);
     final upcoming = _filtered;
 
     return Scaffold(
@@ -182,15 +154,31 @@ class _HomeScreenState extends State<HomeScreen> {
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
                 children: [
                   _sectionTitle(Icons.explore, 'Explora en el Mapa',
-                      trailing: '${_events.length} en esta zona'),
+                      trailing: '${_events.length} eventos disponibles'),
                   const SizedBox(height: 10),
-                  _featuredCard(featured),
-                  const SizedBox(height: 20),
+                  if (_loadingEvents)
+                    const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(24),
+                        child: CircularProgressIndicator(),
+                      ),
+                    )
+                  else if (_eventsMessage != null)
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(
+                        _eventsMessage!,
+                        style: const TextStyle(color: AppColors.pink),
+                      ),
+                    )
+                  else if (featured != null)
+                    _featuredCard(featured),
+                  if (featured != null) const SizedBox(height: 20),
                   _sectionTitle(Icons.near_me, 'Próximos eventos cerca de ti',
                       trailing: 'Ver todos ›'),
                   const SizedBox(height: 10),
                   ...upcoming.map(_eventTile),
-                  if (upcoming.isEmpty)
+                  if (!_loadingEvents && _eventsMessage == null && upcoming.isEmpty)
                     const Padding(
                       padding: EdgeInsets.all(24),
                       child: Center(
