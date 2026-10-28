@@ -3,16 +3,16 @@ import 'theme/app_theme.dart';
 import 'screens/login_screen.dart';
 
 void main() {
-  runApp(const VibePulseApp());
+  runApp(const EventSeekApp());
 }
 
-class VibePulseApp extends StatelessWidget {
-  const VibePulseApp({super.key});
+class EventSeekApp extends StatelessWidget {
+  const EventSeekApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'VibePulse',
+      title: 'EventSeek',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.dark,
       home: const LoginScreen(),

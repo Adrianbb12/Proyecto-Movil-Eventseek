@@ -51,7 +51,7 @@ class _LoginScreenState extends State<LoginScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Center(child: VibeLogo()),
+                const Center(child: EventSeekLogo()),
                 const SizedBox(height: 18),
                 HeroCard(
                   child: Column(
@@ -64,14 +64,14 @@ class _LoginScreenState extends State<LoginScreen> {
                           color: AppColors.card,
                           border: Border.all(color: AppColors.border),
                         ),
-                        child: const Icon(Icons.graphic_eq,
-                            color: AppColors.cyan, size: 30),
+                        child: const Icon(Icons.location_on,
+                            color: AppColors.cyan, size: 32),
                       ),
                       const SizedBox(height: 12),
                       ShaderMask(
                         shaderCallback: (r) =>
                             AppColors.gradient.createShader(r),
-                        child: const Text('VIBEPULSE LIVE',
+                        child: const Text('EVENTSEEK',
                             style: TextStyle(
                                 color: Colors.white,
                                 fontSize: 11,
@@ -86,7 +86,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               fontWeight: FontWeight.w800)),
                       const SizedBox(height: 6),
                       const Text(
-                        'Accede a tus entradas, eventos guardados y alertas en vivo de la noche.',
+                        'Aventúrate a salir de tu zona de confort, encuentra eventos cerca de ti.',
                         textAlign: TextAlign.center,
                         style:
                             TextStyle(color: AppColors.textDim, fontSize: 12),
@@ -95,7 +95,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ),
                 const SizedBox(height: 24),
-                VibeField(
+                EventSeekField(
                   label: 'Correo electrónico',
                   hint: 'tu@email.com',
                   icon: Icons.mail_outline,
@@ -108,7 +108,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   },
                 ),
                 const SizedBox(height: 16),
-                VibeField(
+                EventSeekField(
                   label: 'Contraseña',
                   hint: '••••••••••••',
                   icon: Icons.lock_outline,
