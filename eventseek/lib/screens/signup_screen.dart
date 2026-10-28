@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
 import 'home_screen.dart';
+import '../services/auth_service.dart';
 
 class SignupScreen extends StatefulWidget {
   const SignupScreen({super.key});
@@ -22,6 +23,7 @@ class _SignupScreenState extends State<SignupScreen> {
   bool _priority = true;
   bool _loading = false;
   int _strength = 0;
+  final _authService = AuthService();
 
   @override
   void dispose() {
@@ -53,15 +55,40 @@ class _SignupScreenState extends State<SignupScreen> {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _loading = true);
 
-    // TODO: aquí creas la cuenta en tu backend con _name, _email, _password, _city
-    await Future.delayed(const Duration(milliseconds: 900));
+    try {
+      final response = await _authService.signUp(
+        name: _name.text,
+        email: _email.text,
+        password: _password.text,
+        city: _city,
+        priorityAccess: _priority,
+      );
 
-    if (!mounted) return;
-    setState(() => _loading = false);
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const HomeScreen()),
-      (_) => false,
-    );
+      if (!mounted) return;
+      if (response.session == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Cuenta creada. Confirma tu correo y después inicia sesión.',
+            ),
+          ),
+        );
+        Navigator.of(context).pop();
+        return;
+      }
+
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const HomeScreen()),
+        (_) => false,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No se pudo crear la cuenta: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   @override
