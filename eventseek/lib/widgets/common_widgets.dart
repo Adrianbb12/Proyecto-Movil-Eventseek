@@ -67,7 +67,7 @@ class GradientButton extends StatelessWidget {
 }
 
 /// Campo de texto oscuro con etiqueta arriba
-class VibeField extends StatelessWidget {
+class EventSeekField extends StatelessWidget {
   final String label;
   final String hint;
   final IconData icon;
@@ -79,7 +79,7 @@ class VibeField extends StatelessWidget {
   final Widget? trailing;
   final Widget? labelTrailing;
 
-  const VibeField({
+  const EventSeekField({
     super.key,
     required this.label,
     required this.hint,
@@ -188,8 +188,8 @@ class HeroCard extends StatelessWidget {
 }
 
 /// Logo de la app (icono + nombre)
-class VibeLogo extends StatelessWidget {
-  const VibeLogo({super.key});
+class EventSeekLogo extends StatelessWidget {
+  const EventSeekLogo({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -203,7 +203,7 @@ class VibeLogo extends StatelessWidget {
               color: AppColors.cyan, shape: BoxShape.circle),
         ),
         const SizedBox(width: 8),
-        const Text('VibePulse',
+        const Text('EventSeek',
             style: TextStyle(
                 color: Colors.white,
                 fontWeight: FontWeight.w800,

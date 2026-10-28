@@ -207,13 +207,13 @@ class _HomeScreenState extends State<HomeScreen> {
             height: 36,
             decoration: const BoxDecoration(
                 gradient: AppColors.gradient, shape: BoxShape.circle),
-            child: const Icon(Icons.graphic_eq, color: Colors.white, size: 18),
+            child: const Icon(Icons.location_on, color: Colors.white, size: 20),
           ),
           const SizedBox(width: 10),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: const [
-              Text('VibePulse',
+              Text('EventSeek',
                   style: TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.w800,
@@ -415,11 +415,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 children: [
                   TileLayer(
-                    // Tiles oscuros gratuitos (sin API key)
+                    // Tiles de OpenStreetMap (sin API key), oscurecidos
                     urlTemplate:
-                        'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-                    subdomains: const ['a', 'b', 'c', 'd'],
-                    userAgentPackageName: 'com.example.vibepulse',
+                        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                    userAgentPackageName: 'com.example.eventseek',
+                    tileBuilder: darkModeTileBuilder,
                   ),
                   MarkerLayer(
                     markers: [

@@ -98,7 +98,7 @@ class _SignupScreenState extends State<SignupScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         centerTitle: true,
-        title: const VibeLogo(),
+        title: const EventSeekLogo(),
       ),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -146,7 +146,7 @@ class _SignupScreenState extends State<SignupScreen> {
                   ),
                 ),
                 const SizedBox(height: 22),
-                VibeField(
+                EventSeekField(
                   label: 'Nombre completo',
                   hint: 'Ej. Mateo Valenzuela',
                   icon: Icons.person_outline,
@@ -156,9 +156,9 @@ class _SignupScreenState extends State<SignupScreen> {
                       : null,
                 ),
                 const SizedBox(height: 16),
-                VibeField(
+                EventSeekField(
                   label: 'Correo electrónico',
-                  hint: 'mateo@vibe.fm',
+                  hint: 'mateo@eventseek.com',
                   icon: Icons.mail_outline,
                   controller: _email,
                   keyboardType: TextInputType.emailAddress,
@@ -169,7 +169,7 @@ class _SignupScreenState extends State<SignupScreen> {
                   },
                 ),
                 const SizedBox(height: 16),
-                VibeField(
+                EventSeekField(
                   label: 'Contraseña',
                   hint: 'Mínimo 8 caracteres',
                   icon: Icons.lock_outline,
@@ -297,7 +297,7 @@ class _SignupScreenState extends State<SignupScreen> {
                     onTap: () => Navigator.of(context).pop(),
                     child: const Text.rich(
                       TextSpan(
-                        text: '¿Ya tienes cuenta en VibePulse? ',
+                        text: '¿Ya tienes cuenta en EventSeek? ',
                         style: TextStyle(color: AppColors.textDim, fontSize: 13),
                         children: [
                           TextSpan(

@@ -21,7 +21,7 @@ Future<void> main() async {
     url: supabaseUrl,
     publishableKey: supabasePublishableKey,
   );
-  runApp(const VibePulseApp());
+  runApp(const EventSeekApp());
 }
 
 class SupabaseSetupApp extends StatelessWidget {
@@ -47,8 +47,8 @@ class SupabaseSetupApp extends StatelessWidget {
   }
 }
 
-class VibePulseApp extends StatelessWidget {
-  const VibePulseApp({super.key});
+class EventSeekApp extends StatelessWidget {
+  const EventSeekApp({super.key});
 
   @override
   Widget build(BuildContext context) {
