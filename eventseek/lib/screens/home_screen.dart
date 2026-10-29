@@ -6,6 +6,9 @@ import 'package:latlong2/latlong.dart';
 import '../models/event.dart';
 import '../services/event_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/common_widgets.dart';
+import 'map_screen.dart';
+import 'profile_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -92,7 +95,8 @@ class _HomeScreenState extends State<HomeScreen> {
         _me = me;
         _locMessage = null;
       });
-      if (_mapReady) _map.move(me, 14.5);
+      // En la pestaña Mapa este mapa no está montado; MapScreen se centra solo.
+      if (_mapReady && _tab != 1) _map.move(me, 14.5);
     } catch (_) {
       if (mounted) setState(() => _locMessage = 'No se pudo obtener tu ubicación');
     }
@@ -121,7 +125,16 @@ class _HomeScreenState extends State<HomeScreen> {
     final upcoming = _filtered;
 
     return Scaffold(
-      body: SafeArea(
+      body: _tab == 1
+          ? MapScreen(
+              events: _events,
+              loading: _loadingEvents,
+              eventsError: _eventsMessage,
+              me: _me,
+              locationMessage: _locMessage,
+              onLocate: _locate,
+            )
+          : SafeArea(
         child: Column(
           children: [
             _header(),
@@ -177,7 +190,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   _sectionTitle(Icons.near_me, 'Próximos eventos cerca de ti',
                       trailing: 'Ver todos ›'),
                   const SizedBox(height: 10),
-                  ...upcoming.map(_eventTile),
+                  ...upcoming.map((e) => EventTile(event: e)),
                   if (!_loadingEvents && _eventsMessage == null && upcoming.isEmpty)
                     const Padding(
                       padding: EdgeInsets.all(24),
@@ -202,12 +215,8 @@ class _HomeScreenState extends State<HomeScreen> {
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
       child: Row(
         children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: const BoxDecoration(
-                gradient: AppColors.gradient, shape: BoxShape.circle),
-            child: const Icon(Icons.location_on, color: Colors.white, size: 20),
+          ClipOval(
+            child: Image.asset('assets/logo.png', width: 36, height: 36),
           ),
           const SizedBox(width: 10),
           Column(
@@ -247,10 +256,14 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ],
           ),
-          const CircleAvatar(
-            radius: 16,
-            backgroundColor: AppColors.purple,
-            child: Icon(Icons.person, size: 18, color: Colors.white),
+          GestureDetector(
+            onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const ProfileScreen())),
+            child: const CircleAvatar(
+              radius: 16,
+              backgroundColor: AppColors.purple,
+              child: Icon(Icons.person, size: 18, color: Colors.white),
+            ),
           ),
         ],
       ),
@@ -661,64 +674,6 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _eventTile(EventModel e) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: AppColors.card,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 58,
-            height: 58,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              gradient: LinearGradient(colors: [
-                AppColors.purple.withOpacity(0.7),
-                AppColors.cyan.withOpacity(0.7),
-              ]),
-            ),
-            child: const Icon(Icons.music_note, color: Colors.white),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(e.dateLabel,
-                    style: const TextStyle(
-                        color: AppColors.pink,
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700)),
-                const SizedBox(height: 2),
-                Text(e.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 14)),
-                const SizedBox(height: 2),
-                Text(e.place,
-                    style: const TextStyle(
-                        color: AppColors.textDim, fontSize: 11)),
-              ],
-            ),
-          ),
-          Text(e.priceLabel,
-              style: const TextStyle(
-                  color: AppColors.cyan,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 12)),
-        ],
-      ),
-    );
-  }
-
   // ---------- Barra inferior ----------
   Widget _bottomNav() {
     return BottomNavigationBar(
@@ -737,8 +692,6 @@ class _HomeScreenState extends State<HomeScreen> {
             icon: Icon(Icons.favorite_border), label: 'Favoritos'),
         BottomNavigationBarItem(
             icon: Icon(Icons.confirmation_number_outlined), label: 'Tickets'),
-        BottomNavigationBarItem(
-            icon: Icon(Icons.person_outline), label: 'Perfil'),
       ],
     );
   }

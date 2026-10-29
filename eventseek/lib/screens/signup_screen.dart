@@ -17,8 +17,7 @@ class _SignupScreenState extends State<SignupScreen> {
   final _email = TextEditingController();
   final _password = TextEditingController();
 
-  final _cities = const ['Barcelona, ES', 'Madrid, ES', 'CDMX, MX', 'Bogotá, CO'];
-  String _city = 'Barcelona, ES';
+  String _city = CityChips.cities.first;
   bool _hide = true;
   bool _priority = true;
   bool _loading = false;
@@ -224,28 +223,9 @@ class _SignupScreenState extends State<SignupScreen> {
                   ],
                 ),
                 const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: _cities.map((c) {
-                    final selected = c == _city;
-                    return ChoiceChip(
-                      label: Text(c),
-                      selected: selected,
-                      onSelected: (_) => setState(() => _city = c),
-                      showCheckmark: false,
-                      labelStyle: TextStyle(
-                          color: selected ? AppColors.cyan : Colors.white,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600),
-                      backgroundColor: AppColors.field,
-                      selectedColor: AppColors.cyan.withOpacity(0.15),
-                      side: BorderSide(
-                          color: selected ? AppColors.cyan : AppColors.border),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(20)),
-                    );
-                  }).toList(),
+                CityChips(
+                  selected: _city,
+                  onSelected: (c) => setState(() => _city = c),
                 ),
                 const SizedBox(height: 18),
                 InkWell(
