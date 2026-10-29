@@ -7,6 +7,7 @@ class EventModel {
   final String place;
   final String dateLabel;
   final String priceLabel;
+  final double price;
   final String category;
   final LatLng position;
   final bool trending;
@@ -18,6 +19,7 @@ class EventModel {
     required this.place,
     required this.dateLabel,
     required this.priceLabel,
+    required this.price,
     required this.category,
     required this.position,
     this.trending = false,

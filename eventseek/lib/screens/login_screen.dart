@@ -67,16 +67,9 @@ class _LoginScreenState extends State<LoginScreen> {
                 HeroCard(
                   child: Column(
                     children: [
-                      Container(
-                        width: 64,
-                        height: 64,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: AppColors.card,
-                          border: Border.all(color: AppColors.border),
-                        ),
-                        child: const Icon(Icons.location_on,
-                            color: AppColors.cyan, size: 32),
+                      ClipOval(
+                        child: Image.asset('assets/logo.png',
+                            width: 64, height: 64),
                       ),
                       const SizedBox(height: 12),
                       ShaderMask(

@@ -68,6 +68,17 @@ CREATE POLICY "Usuario lee su perfil"
   ON public.usuarios FOR SELECT TO authenticated
   USING (auth_user_id = (SELECT auth.uid()));
 
+-- Cada usuario edita su perfil, pero solo nombre, ciudad y acceso prioritario
+-- (no puede cambiar su email ni a qué cuenta de Auth está vinculado).
+DROP POLICY IF EXISTS "Usuario actualiza su perfil" ON public.usuarios;
+CREATE POLICY "Usuario actualiza su perfil"
+  ON public.usuarios FOR UPDATE TO authenticated
+  USING (auth_user_id = (SELECT auth.uid()))
+  WITH CHECK (auth_user_id = (SELECT auth.uid()));
+REVOKE UPDATE ON public.usuarios FROM anon, authenticated;
+GRANT UPDATE (nombre, ciudad, acceso_prioritario)
+  ON public.usuarios TO authenticated;
+
 -- El catálogo de categorías es público para los filtros de la app.
 ALTER TABLE public.categorias ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Cualquiera puede leer categorías" ON public.categorias;

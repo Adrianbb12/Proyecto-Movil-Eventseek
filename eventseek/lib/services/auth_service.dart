@@ -32,6 +32,40 @@ class AuthService {
     }
   }
 
+  Future<Map<String, dynamic>> fetchProfile() {
+    return supabase
+        .from('usuarios')
+        .select('nombre,email,ciudad,acceso_prioritario')
+        .eq('auth_user_id', supabase.auth.currentUser!.id)
+        .single();
+  }
+
+  Future<void> updateProfile({
+    required String name,
+    required String? city,
+    required bool priorityAccess,
+  }) async {
+    final rows = await supabase
+        .from('usuarios')
+        .update({
+          'nombre': name.trim(),
+          'ciudad': city,
+          'acceso_prioritario': priorityAccess,
+        })
+        .eq('auth_user_id', supabase.auth.currentUser!.id)
+        .select('id');
+
+    // Sin la política de UPDATE, Supabase no da error: simplemente no cambia filas.
+    if (rows.isEmpty) {
+      throw StateError(
+        'No se actualizó el perfil. '
+        'Vuelve a ejecutar setup_auth_profile.sql en Supabase.',
+      );
+    }
+  }
+
+  Future<void> signOut() => supabase.auth.signOut();
+
   Future<AuthResponse> signUp({
     required String name,
     required String email,

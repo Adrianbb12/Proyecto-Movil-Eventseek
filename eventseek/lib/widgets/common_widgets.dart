@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../models/event.dart';
 import '../theme/app_theme.dart';
 
 /// Botón con degradado morado → cyan
@@ -183,6 +184,132 @@ class HeroCard extends StatelessWidget {
         ),
       ),
       child: child,
+    );
+  }
+}
+
+/// Chips para elegir la ciudad de exploración
+class CityChips extends StatelessWidget {
+  static const cities = ['Barcelona, ES', 'Madrid, ES', 'CDMX, MX', 'Bogotá, CO'];
+
+  final String? selected;
+  final ValueChanged<String> onSelected;
+
+  const CityChips({super.key, required this.selected, required this.onSelected});
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: cities.map((c) {
+        final sel = c == selected;
+        return ChoiceChip(
+          label: Text(c),
+          selected: sel,
+          onSelected: (_) => onSelected(c),
+          showCheckmark: false,
+          labelStyle: TextStyle(
+              color: sel ? AppColors.cyan : Colors.white,
+              fontSize: 12,
+              fontWeight: FontWeight.w600),
+          backgroundColor: AppColors.field,
+          selectedColor: AppColors.cyan.withValues(alpha: 0.15),
+          side: BorderSide(color: sel ? AppColors.cyan : AppColors.border),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        );
+      }).toList(),
+    );
+  }
+}
+
+/// Fila de evento para listas (Explorar y hoja del mapa)
+class EventTile extends StatelessWidget {
+  final EventModel event;
+  final VoidCallback? onTap;
+  final bool selected;
+  final double? distanceKm;
+
+  const EventTile({
+    super.key,
+    required this.event,
+    this.onTap,
+    this.selected = false,
+    this.distanceKm,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final e = event;
+    final place = distanceKm == null
+        ? e.place
+        : '${distanceKm!.toStringAsFixed(1)} km · ${e.place}';
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+            color: selected ? AppColors.cyan : AppColors.border,
+            width: selected ? 1.5 : 1),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Row(
+            children: [
+              Container(
+                width: 58,
+                height: 58,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  gradient: LinearGradient(colors: [
+                    AppColors.purple.withValues(alpha: 0.7),
+                    AppColors.cyan.withValues(alpha: 0.7),
+                  ]),
+                ),
+                child: const Icon(Icons.music_note, color: Colors.white),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(e.dateLabel,
+                        style: const TextStyle(
+                            color: AppColors.pink,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 2),
+                    Text(e.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14)),
+                    const SizedBox(height: 2),
+                    Text(place,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: AppColors.textDim, fontSize: 11)),
+                  ],
+                ),
+              ),
+              Text(e.priceLabel,
+                  style: const TextStyle(
+                      color: AppColors.cyan,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 12)),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

@@ -42,6 +42,7 @@ class EventService {
         place: row['direccion'].toString(),
         dateLabel: dateLabel,
         priceLabel: cost == 0 ? 'Gratis' : '${cost.toStringAsFixed(cost % 1 == 0 ? 0 : 2)} $currency',
+        price: cost,
         category: category ?? 'Otros',
         position: LatLng(
           (row['latitud'] as num).toDouble(),
