@@ -4,6 +4,42 @@ import '../models/event.dart';
 import '../supabase_client.dart';
 
 class EventService {
+  Future<List<Map<String, dynamic>>> fetchCategories() {
+    return supabase.from('categorias').select('id,nombre').order('nombre');
+  }
+
+  /// Publica un evento a nombre del usuario actual (estado y moneda usan
+  /// los valores por defecto de la tabla: 'publicado' y 'MXN').
+  Future<void> createEvent({
+    required String name,
+    required String description,
+    required String address,
+    required int categoryId,
+    required LatLng position,
+    required DateTime start,
+    required DateTime end,
+    required double price,
+  }) async {
+    final profile = await supabase
+        .from('usuarios')
+        .select('id')
+        .eq('auth_user_id', supabase.auth.currentUser!.id)
+        .single();
+
+    await supabase.from('eventos').insert({
+      'creador_id': profile['id'],
+      'categoria_id': categoryId,
+      'nombre': name.trim(),
+      'descripcion': description.trim(),
+      'direccion': address.trim(),
+      'latitud': position.latitude,
+      'longitud': position.longitude,
+      'inicio': start.toUtc().toIso8601String(),
+      'termino': end.toUtc().toIso8601String(),
+      'costo': price,
+    });
+  }
+
   Future<List<EventModel>> fetchUpcomingEvents() async {
     final rows = await supabase
         .from('eventos')

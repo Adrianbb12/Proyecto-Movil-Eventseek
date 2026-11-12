@@ -79,6 +79,7 @@ class EventSeekField extends StatelessWidget {
   final void Function(String)? onChanged;
   final Widget? trailing;
   final Widget? labelTrailing;
+  final int maxLines;
 
   const EventSeekField({
     super.key,
@@ -92,6 +93,7 @@ class EventSeekField extends StatelessWidget {
     this.onChanged,
     this.trailing,
     this.labelTrailing,
+    this.maxLines = 1,
   });
 
   @override
@@ -120,6 +122,7 @@ class EventSeekField extends StatelessWidget {
         TextFormField(
           controller: controller,
           obscureText: obscure,
+          maxLines: maxLines,
           keyboardType: keyboardType,
           validator: validator,
           onChanged: onChanged,

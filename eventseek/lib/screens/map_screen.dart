@@ -20,6 +20,7 @@ class MapScreen extends StatefulWidget {
   final LatLng? me;
   final String? locationMessage;
   final VoidCallback onLocate;
+  final VoidCallback onCreateEvent;
 
   const MapScreen({
     super.key,
@@ -29,6 +30,7 @@ class MapScreen extends StatefulWidget {
     required this.me,
     required this.locationMessage,
     required this.onLocate,
+    required this.onCreateEvent,
   });
 
   @override
@@ -356,6 +358,16 @@ class _MapScreenState extends State<MapScreen> {
               onPressed: _recenter,
               backgroundColor: AppColors.card,
               child: const Icon(Icons.my_location, color: AppColors.cyan),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(0, 4, 12, 0),
+            child: FloatingActionButton.small(
+              heroTag: 'create-event-map',
+              tooltip: 'Crear evento',
+              onPressed: widget.onCreateEvent,
+              backgroundColor: AppColors.purple,
+              child: const Icon(Icons.add, color: Colors.white),
             ),
           ),
         ],

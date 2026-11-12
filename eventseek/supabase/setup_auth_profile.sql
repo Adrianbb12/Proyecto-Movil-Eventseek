@@ -93,20 +93,33 @@ CREATE POLICY "Cualquiera puede ver eventos publicados"
   ON public.eventos FOR SELECT
   USING (estado = 'publicado');
 
--- Solo perfiles con verificación aprobada pueden publicar eventos.
+-- Por ahora cualquier usuario con sesión publica eventos, siempre a su nombre.
+-- shortcut: sin verificación; cuando se exija, borra esta política y
+-- descomenta "Usuario verificado crea eventos" de abajo.
 DROP POLICY IF EXISTS "Usuario verificado crea eventos" ON public.eventos;
-CREATE POLICY "Usuario verificado crea eventos"
+DROP POLICY IF EXISTS "Usuario crea sus eventos" ON public.eventos;
+CREATE POLICY "Usuario crea sus eventos"
   ON public.eventos FOR INSERT TO authenticated
   WITH CHECK (
     EXISTS (
-      SELECT 1
-      FROM public.usuarios AS u
-      JOIN public.verificaciones AS v ON v.usuario_id = u.id
+      SELECT 1 FROM public.usuarios AS u
       WHERE u.auth_user_id = (SELECT auth.uid())
         AND u.id = creador_id
-        AND v.estado = 'aprobada'
     )
   );
+
+-- CREATE POLICY "Usuario verificado crea eventos"
+--   ON public.eventos FOR INSERT TO authenticated
+--   WITH CHECK (
+--     EXISTS (
+--       SELECT 1
+--       FROM public.usuarios AS u
+--       JOIN public.verificaciones AS v ON v.usuario_id = u.id
+--       WHERE u.auth_user_id = (SELECT auth.uid())
+--         AND u.id = creador_id
+--         AND v.estado = 'aprobada'
+--     )
+--   );
 
 DROP POLICY IF EXISTS "Creador actualiza sus eventos" ON public.eventos;
 CREATE POLICY "Creador actualiza sus eventos"

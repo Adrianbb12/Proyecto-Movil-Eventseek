@@ -7,6 +7,7 @@ import '../models/event.dart';
 import '../services/event_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
+import 'create_event_screen.dart';
 import 'map_screen.dart';
 import 'profile_screen.dart';
 
@@ -47,6 +48,13 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _loadEvents();
     _locate();
+  }
+
+  Future<void> _createEvent() async {
+    final created = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => CreateEventScreen(me: _me)),
+    );
+    if (created == true) _loadEvents();
   }
 
   Future<void> _loadEvents() async {
@@ -133,6 +141,7 @@ class _HomeScreenState extends State<HomeScreen> {
               me: _me,
               locationMessage: _locMessage,
               onLocate: _locate,
+              onCreateEvent: _createEvent,
             )
           : SafeArea(
         child: Column(
@@ -205,6 +214,16 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
       ),
+      // En Mapa el botón va flotando junto a "Mi ubicación" para no tapar la hoja.
+      floatingActionButton: _tab == 1
+          ? null
+          : FloatingActionButton(
+              heroTag: 'create-event',
+              tooltip: 'Crear evento',
+              onPressed: _createEvent,
+              backgroundColor: AppColors.purple,
+              child: const Icon(Icons.add, color: Colors.white),
+            ),
       bottomNavigationBar: _bottomNav(),
     );
   }
