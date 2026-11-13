@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../models/event.dart';
 import '../theme/app_theme.dart';
+import '../utils/event_category_helper.dart';
+import 'animated_favorite_button.dart';
 
 /// Botón con degradado morado → cyan
 class GradientButton extends StatelessWidget {
@@ -193,7 +195,15 @@ class HeroCard extends StatelessWidget {
 
 /// Chips para elegir la ciudad de exploración
 class CityChips extends StatelessWidget {
-  static const cities = ['Barcelona, ES', 'Madrid, ES', 'CDMX, MX', 'Bogotá, CO'];
+  static const cities = [
+    'San Luis Potosí, MX',
+    'CDMX, MX',
+    'Guadalajara, MX',
+    'Monterrey, MX',
+    'Barcelona, ES',
+    'Madrid, ES',
+    'Bogotá, CO',
+  ];
 
   final String? selected;
   final ValueChanged<String> onSelected;
@@ -231,6 +241,8 @@ class CityChips extends StatelessWidget {
 class EventTile extends StatelessWidget {
   final EventModel event;
   final VoidCallback? onTap;
+  final VoidCallback? onFavoriteTap;
+  final bool isFavorite;
   final bool selected;
   final double? distanceKm;
 
@@ -238,6 +250,8 @@ class EventTile extends StatelessWidget {
     super.key,
     required this.event,
     this.onTap,
+    this.onFavoriteTap,
+    this.isFavorite = false,
     this.selected = false,
     this.distanceKm,
   });
@@ -249,66 +263,119 @@ class EventTile extends StatelessWidget {
         ? e.place
         : '${distanceKm!.toStringAsFixed(1)} km · ${e.place}';
 
+    final categoryIcon = EventCategoryHelper.getIcon(e.category);
+    final categoryGradient = EventCategoryHelper.getGradient(e.category);
+    final categoryColor = EventCategoryHelper.getColor(e.category);
+
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
         color: AppColors.card,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(
-            color: selected ? AppColors.cyan : AppColors.border,
-            width: selected ? 1.5 : 1),
+          color: selected ? AppColors.cyan : AppColors.border,
+          width: selected ? 1.5 : 1,
+        ),
       ),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         child: Padding(
-          padding: const EdgeInsets.all(10),
+          padding: const EdgeInsets.all(12),
           child: Row(
             children: [
               Container(
-                width: 58,
-                height: 58,
+                width: 62,
+                height: 62,
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  gradient: LinearGradient(colors: [
-                    AppColors.purple.withValues(alpha: 0.7),
-                    AppColors.cyan.withValues(alpha: 0.7),
-                  ]),
+                  borderRadius: BorderRadius.circular(14),
+                  gradient: LinearGradient(
+                    colors: categoryGradient,
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: categoryColor.withOpacity(0.35),
+                      blurRadius: 8,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
                 ),
-                child: const Icon(Icons.music_note, color: Colors.white),
+                child: Icon(categoryIcon, color: Colors.white, size: 28),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(e.dateLabel,
-                        style: const TextStyle(
-                            color: AppColors.pink,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 2),
-                    Text(e.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 14)),
-                    const SizedBox(height: 2),
-                    Text(place,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            color: AppColors.textDim, fontSize: 11)),
+                    Text(
+                      e.dateLabel,
+                      style: const TextStyle(
+                        color: AppColors.pink,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      e.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Row(
+                      children: [
+                        const Icon(Icons.place,
+                            size: 11, color: AppColors.textDim),
+                        const SizedBox(width: 3),
+                        Expanded(
+                          child: Text(
+                            place,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: AppColors.textDim,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ],
                 ),
               ),
-              Text(e.priceLabel,
-                  style: const TextStyle(
-                      color: AppColors.cyan,
+              const SizedBox(width: 8),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  if (onFavoriteTap != null)
+                    AnimatedFavoriteButton(
+                      isFavorite: isFavorite,
+                      onTap: onFavoriteTap!,
+                      size: 20,
+                      activeColor: AppColors.pink,
+                      inactiveColor: AppColors.textDim,
+                      padding: const EdgeInsets.all(4),
+                    ),
+                  const SizedBox(height: 8),
+                  Text(
+                    e.priceLabel,
+                    style: TextStyle(
+                      color: e.price == 0
+                          ? AppColors.cyan
+                          : const Color(0xFFF97316),
                       fontWeight: FontWeight.w800,
-                      fontSize: 12)),
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
         ),

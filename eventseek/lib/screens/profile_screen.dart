@@ -4,6 +4,7 @@ import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
 import 'login_screen.dart';
+import 'my_events_screen.dart';
 
 Future<void> _logout(BuildContext context) async {
   try {
@@ -184,6 +185,44 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 _infoRow(Icons.mail_outline, p['email']?.toString() ?? ''),
                 const SizedBox(height: 8),
                 _infoRow(Icons.place_outlined, city ?? 'Sin ciudad preferente'),
+                const SizedBox(height: 24),
+                Container(
+                  decoration: BoxDecoration(
+                    color: AppColors.card,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: ListTile(
+                    leading: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: AppColors.cyan.withOpacity(0.15),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.campaign,
+                          color: AppColors.cyan, size: 20),
+                    ),
+                    title: const Text(
+                      'Mis Eventos Creados',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                      ),
+                    ),
+                    subtitle: const Text(
+                      'Edita la descripción, estado y detalles de tus eventos',
+                      style:
+                          TextStyle(color: AppColors.textDim, fontSize: 11),
+                    ),
+                    trailing: const Icon(Icons.chevron_right,
+                        color: AppColors.textDim),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                          builder: (_) => const MyEventsScreen()),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),

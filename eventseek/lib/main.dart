@@ -3,7 +3,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
+import 'services/favorites_service.dart';
+import 'services/notification_service.dart';
 import 'theme/app_theme.dart';
+
+final GlobalKey<ScaffoldMessengerState> appScaffoldMessengerKey =
+    GlobalKey<ScaffoldMessengerState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -21,6 +26,10 @@ Future<void> main() async {
     url: supabaseUrl,
     publishableKey: supabasePublishableKey,
   );
+
+  NotificationService().init(messengerKey: appScaffoldMessengerKey);
+  await FavoritesService().init();
+
   runApp(const EventSeekApp());
 }
 
@@ -54,6 +63,7 @@ class EventSeekApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'EventSeek',
+      scaffoldMessengerKey: appScaffoldMessengerKey,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.dark,
       home: Supabase.instance.client.auth.currentSession == null

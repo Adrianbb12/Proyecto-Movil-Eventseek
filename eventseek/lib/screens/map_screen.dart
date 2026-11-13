@@ -9,6 +9,8 @@ import '../models/event_filters.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/filters_dialog.dart';
+import '../utils/event_category_helper.dart';
+import 'event_detail_screen.dart';
 
 /// Mapa a pantalla completa estilo Google Maps: buscador y categorías arriba,
 /// hoja deslizable "Eventos disponibles" abajo.
@@ -106,6 +108,12 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   void _select(EventModel e) {
+    if (_selected == e) {
+      Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => EventDetailScreen(event: e)),
+      );
+      return;
+    }
     setState(() => _selected = e);
     _map.move(e.position, max(_map.camera.zoom, 15));
     if (_sheet.size < _sheetMid) _animateSheet(_sheetMid);
@@ -179,11 +187,13 @@ class _MapScreenState extends State<MapScreen> {
           markers: [
             ...events.map((e) {
               final sel = e == _selected;
+              final catColor = EventCategoryHelper.getColor(e.category);
+              final catIcon = EventCategoryHelper.getIcon(e.category);
               final color = sel
                   ? AppColors.cyan
                   : e.trending
                       ? AppColors.pink
-                      : AppColors.purple;
+                      : catColor;
               final size = sel ? 52.0 : 40.0;
               return Marker(
                 point: e.position,
@@ -202,7 +212,7 @@ class _MapScreenState extends State<MapScreen> {
                             blurRadius: 12),
                       ],
                     ),
-                    child: Icon(Icons.music_note,
+                    child: Icon(catIcon,
                         size: sel ? 24 : 18, color: color),
                   ),
                 ),

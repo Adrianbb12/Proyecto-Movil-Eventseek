@@ -5,6 +5,7 @@ import 'package:latlong2/latlong.dart';
 
 import '../services/event_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/event_category_helper.dart';
 import '../widgets/common_widgets.dart';
 
 /// Revisa las fechas del evento; regresa el mensaje de error o null si son válidas.
@@ -15,7 +16,7 @@ String? validateSchedule(DateTime? start, DateTime? end, DateTime now) {
   return null;
 }
 
-/// Formulario para publicar un evento. Regresa `true` al publicarlo.
+/// Formulario para publicar un evento con mapa protagónico y diseño compacto.
 class CreateEventScreen extends StatefulWidget {
   final LatLng? me;
 
@@ -26,7 +27,8 @@ class CreateEventScreen extends StatefulWidget {
 }
 
 class _CreateEventScreenState extends State<CreateEventScreen> {
-  static const _fallback = LatLng(19.4326, -99.1332); // CDMX
+  static const _slp = LatLng(22.1565, -100.9855); // San Luis Potosí
+  static const _cdmx = LatLng(19.4326, -99.1332); // CDMX
 
   final _formKey = GlobalKey<FormState>();
   final _name = TextEditingController();
@@ -34,9 +36,11 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
   final _address = TextEditingController();
   final _price = TextEditingController();
   final _eventService = EventService();
+  final _mapController = MapController();
 
   List<Map<String, dynamic>> _categories = [];
   String? _categoriesError;
+  String? _selectedCategory;
   int? _categoryId;
   DateTime? _start;
   DateTime? _end;
@@ -59,6 +63,16 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
     super.dispose();
   }
 
+  String get _selectedCategoryName {
+    if (_selectedCategory != null && _selectedCategory!.isNotEmpty) {
+      return _selectedCategory!;
+    }
+    if (_categories.isNotEmpty) {
+      return _categories.first['nombre']?.toString() ?? 'General';
+    }
+    return 'General';
+  }
+
   Future<void> _loadCategories() async {
     try {
       final rows = await _eventService.fetchCategories();
@@ -66,6 +80,10 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
       setState(() {
         _categories = rows;
         _categoriesError = null;
+        if (rows.isNotEmpty && _selectedCategory == null) {
+          _selectedCategory = rows.first['nombre']?.toString();
+          _categoryId = (rows.first['id'] as num).toInt();
+        }
       });
     } catch (error) {
       if (!mounted) return;
@@ -93,19 +111,25 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
 
   static String _fmt(DateTime d) {
     String two(int n) => n.toString().padLeft(2, '0');
-    return '${two(d.day)}/${two(d.month)}/${d.year} · ${two(d.hour)}:${two(d.minute)}';
+    return '${two(d.day)}/${two(d.month)} · ${two(d.hour)}:${two(d.minute)}';
   }
 
   void _toast(String text) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        content: Text(text),
+      ),
+    );
   }
 
   Future<void> _publish() async {
     final formOk = _formKey.currentState!.validate();
-    final problem = _categoryId == null
+    final problem = (_categoryId == null && _selectedCategory == null)
         ? 'Elige una categoría'
         : validateSchedule(_start, _end, DateTime.now()) ??
-            (_pin == null ? 'Toca el mapa para marcar la ubicación' : null);
+            (_pin == null ? 'Toca el mapa para marcar la ubicación del evento' : null);
+
     if (!formOk || problem != null) {
       if (problem != null) _toast(problem);
       return;
@@ -117,14 +141,15 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
         name: _name.text,
         description: _description.text,
         address: _address.text,
-        categoryId: _categoryId!,
+        categoryId: _categoryId ?? 1,
+        categoryName: _selectedCategoryName,
         position: _pin!,
         start: _start!,
         end: _end!,
         price: _free ? 0 : double.parse(_price.text.replaceAll(',', '.')),
       );
       if (!mounted) return;
-      _toast('Evento publicado');
+      _toast('🎉 Evento publicado exitosamente');
       Navigator.of(context).pop(true);
     } catch (error) {
       if (!mounted) return;
@@ -137,289 +162,592 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: AppColors.bg,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        title: const Text('Crear evento',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+        centerTitle: true,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back, color: Colors.white),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        title: const Text(
+          'Crear evento',
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w800,
+            color: Colors.white,
+          ),
+        ),
       ),
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                EventSeekField(
-                  label: 'Nombre del evento',
-                  hint: 'Ej. Noche de juegos de mesa',
-                  icon: Icons.celebration_outlined,
-                  controller: _name,
-                  validator: (v) => (v == null || v.trim().length < 3)
-                      ? 'Mínimo 3 caracteres'
-                      : null,
-                ),
-                const SizedBox(height: 16),
-                EventSeekField(
-                  label: 'Descripción',
-                  hint: '¿De qué trata? ¿Qué hay que llevar?',
-                  icon: Icons.notes,
-                  controller: _description,
-                  maxLines: 3,
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'Agrega una descripción'
-                      : null,
-                ),
-                const SizedBox(height: 18),
-                _label(Icons.category_outlined, 'Categoría'),
-                const SizedBox(height: 10),
-                _categoryChips(),
-                const SizedBox(height: 18),
-                _label(Icons.schedule, 'Fecha y hora'),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _dateButton('Inicio', _start, () async {
-                        final d = await _pickDateTime(_start);
-                        if (d != null) setState(() => _start = d);
-                      }),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _dateButton('Término', _end, () async {
-                        final d = await _pickDateTime(
-                            _end ?? _start?.add(const Duration(hours: 3)));
-                        if (d != null) setState(() => _end = d);
-                      }),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 18),
-                _label(Icons.payments_outlined, 'Precio (MXN)'),
-                const SizedBox(height: 10),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: _price,
-                        enabled: !_free,
-                        keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true),
-                        inputFormatters: [
-                          FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))
-                        ],
-                        validator: (v) {
-                          if (_free) return null;
-                          final n = double.tryParse(
-                              (v ?? '').trim().replaceAll(',', '.'));
-                          return n == null || n < 0
-                              ? 'Precio no válido'
-                              : null;
-                        },
-                        style: TextStyle(
-                            color: _free ? AppColors.textDim : Colors.white,
-                            fontSize: 14),
-                        decoration: _inputDecoration('0.00'),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: FilterChip(
-                        label: const Text('Gratis'),
-                        selected: _free,
-                        onSelected: (v) => setState(() => _free = v),
-                        showCheckmark: false,
-                        labelStyle: TextStyle(
-                            color: _free ? AppColors.cyan : Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600),
-                        backgroundColor: AppColors.field,
-                        selectedColor: AppColors.cyan.withValues(alpha: 0.15),
-                        side: BorderSide(
-                            color: _free ? AppColors.cyan : AppColors.border),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 18),
-                EventSeekField(
-                  label: 'Dirección',
-                  hint: 'Calle, número, colonia',
-                  icon: Icons.place_outlined,
-                  controller: _address,
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'Agrega la dirección'
-                      : null,
-                ),
-                const SizedBox(height: 12),
-                Text(
-                    _pin == null
-                        ? 'Toca el mapa para marcar dónde será'
-                        : 'Ubicación marcada · toca otra vez para moverla',
+        child: Form(
+          key: _formKey,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+            children: [
+              // Sección 1: Datos Principales (Compacto)
+              _cardSection(
+                title: 'Información del Evento',
+                icon: Icons.celebration_outlined,
+                children: [
+                  _compactTextField(
+                    label: 'Nombre del evento',
+                    hint: 'Ej. Noche de fiesta neón o torneo',
+                    controller: _name,
+                    icon: Icons.title,
+                    validator: (v) => (v == null || v.trim().length < 3)
+                        ? 'Mínimo 3 caracteres'
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Categorías en listado horizontal deslizable
+                  const Text(
+                    'Categoría',
                     style: TextStyle(
-                        color: _pin == null ? AppColors.textDim : AppColors.cyan,
-                        fontSize: 11)),
-                const SizedBox(height: 8),
-                _locationPicker(),
-                const SizedBox(height: 24),
-                GradientButton(
-                    label: 'Publicar Evento',
-                    loading: _saving,
-                    onPressed: _publish),
-              ],
-            ),
+                      color: AppColors.textDim,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  _categoryHorizontalList(),
+                  const SizedBox(height: 12),
+
+                  _compactTextField(
+                    label: 'Descripción breve',
+                    hint: '¿De qué trata? ¿Qué ambiente habrá?',
+                    controller: _description,
+                    icon: Icons.notes,
+                    maxLines: 2,
+                    validator: (v) => (v == null || v.trim().isEmpty)
+                        ? 'Agrega una breve descripción'
+                        : null,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+
+              // Sección 2: Horarios y Precio (Fila compacta)
+              _cardSection(
+                title: 'Horario y Costo',
+                icon: Icons.access_time,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _compactDateTile(
+                          label: 'Inicio',
+                          date: _start,
+                          icon: Icons.calendar_today,
+                          onTap: () async {
+                            final d = await _pickDateTime(_start);
+                            if (d != null) setState(() => _start = d);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _compactDateTile(
+                          label: 'Término',
+                          date: _end,
+                          icon: Icons.schedule,
+                          onTap: () async {
+                            final d = await _pickDateTime(
+                              _end ?? _start?.add(const Duration(hours: 3)),
+                            );
+                            if (d != null) setState(() => _end = d);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Fila de Precio + Switch/Chip Gratis
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: _compactTextField(
+                          label: 'Costo (MXN)',
+                          hint: _free ? '0.00 (Gratis)' : '150.00',
+                          controller: _price,
+                          icon: Icons.payments_outlined,
+                          enabled: !_free,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          validator: (v) {
+                            if (_free) return null;
+                            final n = double.tryParse(
+                                (v ?? '').trim().replaceAll(',', '.'));
+                            return n == null || n < 0
+                                ? 'Precio inválido'
+                                : null;
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 14),
+                        child: ChoiceChip(
+                          label: const Text('Gratis'),
+                          selected: _free,
+                          showCheckmark: false,
+                          onSelected: (v) {
+                            setState(() {
+                              _free = v;
+                              if (v) _price.clear();
+                            });
+                          },
+                          labelStyle: TextStyle(
+                            color: _free ? AppColors.cyan : Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          backgroundColor: AppColors.field,
+                          selectedColor: AppColors.cyan.withOpacity(0.18),
+                          side: BorderSide(
+                            color: _free ? AppColors.cyan : AppColors.border,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+
+              // Sección 3: Ubicación y Mapa Protagónico
+              _cardSection(
+                title: 'Ubicación y Mapa',
+                icon: Icons.place,
+                children: [
+                  _compactTextField(
+                    label: 'Dirección o nombre del lugar',
+                    hint: 'Ej. Calle Morelos #123, Centro Histórico',
+                    controller: _address,
+                    icon: Icons.place_outlined,
+                    validator: (v) => (v == null || v.trim().isEmpty)
+                        ? 'Ingresa la dirección o lugar'
+                        : null,
+                  ),
+                  const SizedBox(height: 10),
+
+                  // Accesos rápidos para centrar el mapa
+                  Row(
+                    children: [
+                      const Text(
+                        'Centrar en:',
+                        style: TextStyle(color: AppColors.textDim, fontSize: 11),
+                      ),
+                      const SizedBox(width: 6),
+                      _quickCityChip('San Luis Potosí', _slp),
+                      const SizedBox(width: 6),
+                      _quickCityChip('CDMX', _cdmx),
+                      if (widget.me != null) ...[
+                        const SizedBox(width: 6),
+                        _quickCityChip('Mi GPS', widget.me!),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+
+                  // MAPA GRANDE Y VISUALMENTE PROTAGÓNICO
+                  _prominentMapPicker(),
+                ],
+              ),
+              const SizedBox(height: 20),
+            ],
           ),
+        ),
+      ),
+      bottomNavigationBar: Container(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
+        decoration: const BoxDecoration(
+          color: AppColors.card,
+          border: Border(
+            top: BorderSide(color: AppColors.border, width: 1),
+          ),
+        ),
+        child: GradientButton(
+          label: 'Publicar Evento',
+          loading: _saving,
+          onPressed: _publish,
         ),
       ),
     );
   }
 
-  Widget _label(IconData icon, String text) {
-    return Row(
+  // ---------- Tarjeta Contenedora de Sección ----------
+  Widget _cardSection({
+    required String title,
+    required IconData icon,
+    required List<Widget> children,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 16, color: AppColors.cyan),
+              const SizedBox(width: 8),
+              Text(
+                title,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 13,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          ...children,
+        ],
+      ),
+    );
+  }
+
+  // ---------- Campo de Texto Compacto ----------
+  Widget _compactTextField({
+    required String label,
+    required String hint,
+    required TextEditingController controller,
+    required IconData icon,
+    int maxLines = 1,
+    bool enabled = true,
+    TextInputType keyboardType = TextInputType.text,
+    String? Function(String?)? validator,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, size: 14, color: AppColors.cyan),
-        const SizedBox(width: 6),
-        Text(text,
-            style: const TextStyle(
-                color: Colors.white,
-                fontSize: 12,
-                fontWeight: FontWeight.w700)),
+        Text(
+          label,
+          style: const TextStyle(
+            color: AppColors.textDim,
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 4),
+        TextFormField(
+          controller: controller,
+          maxLines: maxLines,
+          enabled: enabled,
+          keyboardType: keyboardType,
+          validator: validator,
+          style: TextStyle(
+            color: enabled ? Colors.white : AppColors.textDim,
+            fontSize: 13,
+          ),
+          decoration: InputDecoration(
+            hintText: hint,
+            hintStyle:
+                const TextStyle(color: AppColors.textDim, fontSize: 12),
+            prefixIcon: Icon(icon, size: 16, color: AppColors.textDim),
+            filled: true,
+            fillColor: enabled ? AppColors.field : AppColors.bg,
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: AppColors.border),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: AppColors.border),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide:
+                  const BorderSide(color: AppColors.purple, width: 1.3),
+            ),
+          ),
+        ),
       ],
     );
   }
 
-  Widget _categoryChips() {
+  // ---------- Lista Horizontal de Categorías con Íconos ----------
+  Widget _categoryHorizontalList() {
     if (_categoriesError != null) {
-      return Row(
-        children: [
-          Expanded(
-            child: Text(_categoriesError!,
-                style: const TextStyle(color: AppColors.pink, fontSize: 11)),
-          ),
-          TextButton(
-              onPressed: _loadCategories, child: const Text('Reintentar')),
-        ],
-      );
+      return Text(_categoriesError!,
+          style: const TextStyle(color: AppColors.pink, fontSize: 11));
     }
     if (_categories.isEmpty) {
-      return const LinearProgressIndicator(minHeight: 2);
+      return const SizedBox(
+        height: 36,
+        child: Center(
+            child: CircularProgressIndicator(
+                strokeWidth: 2, color: AppColors.cyan)),
+      );
     }
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: _categories.map((c) {
-        final id = (c['id'] as num).toInt();
-        final sel = id == _categoryId;
-        return ChoiceChip(
-          label: Text(c['nombre'].toString()),
-          selected: sel,
-          onSelected: (_) => setState(() => _categoryId = id),
-          showCheckmark: false,
-          labelStyle: TextStyle(
-              color: sel ? AppColors.cyan : Colors.white,
-              fontSize: 12,
-              fontWeight: FontWeight.w600),
-          backgroundColor: AppColors.field,
-          selectedColor: AppColors.cyan.withValues(alpha: 0.15),
-          side: BorderSide(color: sel ? AppColors.cyan : AppColors.border),
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        );
-      }).toList(),
+
+    return SizedBox(
+      height: 38,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: _categories.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        itemBuilder: (context, i) {
+          final c = _categories[i];
+          final id = (c['id'] as num).toInt();
+          final name = c['nombre'].toString();
+          final sel = name.toLowerCase().trim() == _selectedCategoryName.toLowerCase().trim();
+          final catIcon = EventCategoryHelper.getIcon(name);
+
+          return ChoiceChip(
+            avatar: Icon(
+              catIcon,
+              size: 14,
+              color: sel ? Colors.white : AppColors.textDim,
+            ),
+            label: Text(name),
+            selected: sel,
+            showCheckmark: false,
+            onSelected: (_) => setState(() {
+              _selectedCategory = name;
+              _categoryId = id;
+            }),
+            labelStyle: TextStyle(
+              color: sel ? Colors.white : AppColors.textDim,
+              fontSize: 11,
+              fontWeight: sel ? FontWeight.w800 : FontWeight.w600,
+            ),
+            backgroundColor: AppColors.field,
+            selectedColor: const Color(0xFFF97316),
+            side: BorderSide(
+              color: sel ? const Color(0xFFF97316) : AppColors.border,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+            ),
+          );
+        },
+      ),
     );
   }
 
-  Widget _dateButton(String label, DateTime? value, VoidCallback onTap) {
+  // ---------- Selector Compacto de Fecha/Hora ----------
+  Widget _compactDateTile({
+    required String label,
+    required DateTime? date,
+    required IconData icon,
+    required VoidCallback onTap,
+  }) {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
         decoration: BoxDecoration(
           color: AppColors.field,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-              color: value == null ? AppColors.border : AppColors.purple),
+            color: date != null ? AppColors.purple : AppColors.border,
+          ),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: Row(
           children: [
-            Text(label,
-                style:
-                    const TextStyle(color: AppColors.textDim, fontSize: 10)),
-            const SizedBox(height: 4),
-            Text(value == null ? 'Elegir' : _fmt(value),
-                style: TextStyle(
-                    color: value == null ? AppColors.textDim : Colors.white,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600)),
+            Icon(icon, size: 16, color: AppColors.cyan),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: const TextStyle(
+                      color: AppColors.textDim,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    date != null ? _fmt(date) : 'Seleccionar',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: date != null ? Colors.white : AppColors.textDim,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       ),
     );
   }
 
-  InputDecoration _inputDecoration(String hint) {
-    OutlineInputBorder border(Color color, [double width = 1]) =>
-        OutlineInputBorder(
+  // ---------- Chip Rápido para centrar Mapa ----------
+  Widget _quickCityChip(String label, LatLng coords) {
+    return InkWell(
+      onTap: () => _mapController.move(coords, 14.5),
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: AppColors.field,
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: color, width: width),
-        );
-    return InputDecoration(
-      hintText: hint,
-      hintStyle: const TextStyle(color: AppColors.textDim, fontSize: 13),
-      prefixText: '\$ ',
-      filled: true,
-      fillColor: _free ? AppColors.bg : AppColors.field,
-      contentPadding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-      border: border(AppColors.border),
-      enabledBorder: border(AppColors.border),
-      disabledBorder: border(AppColors.border),
-      focusedBorder: border(AppColors.purple, 1.4),
-      errorBorder: border(AppColors.pink),
-      focusedErrorBorder: border(AppColors.pink, 1.4),
+          border: Border.all(color: AppColors.border),
+        ),
+        child: Text(
+          label,
+          style: const TextStyle(
+            color: AppColors.cyan,
+            fontSize: 10,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
     );
   }
 
-  Widget _locationPicker() {
-    return SizedBox(
-      height: 220,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: FlutterMap(
-          options: MapOptions(
-            initialCenter: widget.me ?? _fallback,
-            initialZoom: 15,
-            onTap: (_, point) => setState(() => _pin = point),
-          ),
-          children: [
-            TileLayer(
-              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-              userAgentPackageName: 'com.example.eventseek',
-              tileBuilder: darkModeTileBuilder,
+  // ---------- MAPA PROTAGÓNICO Y ELEGANTE ----------
+  Widget _prominentMapPicker() {
+    final catName = _selectedCategoryName;
+    final catIcon = EventCategoryHelper.getIcon(catName);
+    final catColor = EventCategoryHelper.getColor(catName);
+
+    return Container(
+      height: 330, // Mucho más amplio y cómodo para tocar
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: _pin != null ? catColor.withOpacity(0.6) : AppColors.border,
+          width: 1.5,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        children: [
+          FlutterMap(
+            mapController: _mapController,
+            options: MapOptions(
+              initialCenter: widget.me ?? _slp,
+              initialZoom: 14.5,
+              onTap: (_, point) => setState(() => _pin = point),
             ),
-            if (_pin != null)
-              MarkerLayer(
-                markers: [
-                  Marker(
-                    point: _pin!,
-                    width: 40,
-                    height: 40,
-                    alignment: Alignment.topCenter,
-                    child: const Icon(Icons.location_on,
-                        size: 40, color: AppColors.pink),
+            children: [
+              TileLayer(
+                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                userAgentPackageName: 'com.example.eventseek',
+                tileBuilder: darkModeTileBuilder,
+              ),
+              if (_pin != null)
+                MarkerLayer(
+                  markers: [
+                    Marker(
+                      point: _pin!,
+                      width: 50,
+                      height: 50,
+                      alignment: Alignment.center,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: AppColors.card,
+                          border: Border.all(color: catColor, width: 2.5),
+                          boxShadow: [
+                            BoxShadow(
+                              color: catColor.withOpacity(0.65),
+                              blurRadius: 14,
+                              spreadRadius: 2,
+                            ),
+                          ],
+                        ),
+                        child: Icon(catIcon, color: catColor, size: 24),
+                      ),
+                    ),
+                  ],
+                ),
+              const SimpleAttributionWidget(
+                source: Text('© OpenStreetMap', style: TextStyle(fontSize: 8)),
+              ),
+            ],
+          ),
+
+          // Badge flotante superior de instrucción
+          Positioned(
+            top: 10,
+            left: 12,
+            right: 12,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.black.withOpacity(0.7),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.white24),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    _pin == null
+                        ? Icons.touch_app
+                        : Icons.check_circle_outline,
+                    size: 15,
+                    color: _pin == null ? AppColors.cyan : Colors.greenAccent,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _pin == null
+                          ? 'Toca cualquier punto del mapa para colocar el pin'
+                          : 'Ubicación seleccionada (Toca para mover el pin)',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
                 ],
               ),
-            const SimpleAttributionWidget(
-              source: Text('© OpenStreetMap', style: TextStyle(fontSize: 9)),
             ),
-          ],
-        ),
+          ),
+
+          // Botón flotante para recentrar en el pin si existe
+          if (_pin != null)
+            Positioned(
+              right: 10,
+              bottom: 10,
+              child: GestureDetector(
+                onTap: () => _mapController.move(_pin!, 15.5),
+                child: Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: AppColors.card,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: catColor, width: 1.5),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.5),
+                        blurRadius: 8,
+                      ),
+                    ],
+                  ),
+                  child: Icon(Icons.my_location, size: 18, color: catColor),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
