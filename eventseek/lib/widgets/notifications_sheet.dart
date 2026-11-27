@@ -214,7 +214,7 @@ class _NotificationTile extends StatelessWidget {
         break;
       case NotificationType.attendance:
         iconColor = AppColors.cyan;
-        iconData = Icons.check_circle_outline;
+        iconData = Icons.alarm_on;
         break;
       default:
         iconColor = AppColors.cyan;

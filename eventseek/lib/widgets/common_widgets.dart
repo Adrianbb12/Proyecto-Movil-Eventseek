@@ -193,16 +193,17 @@ class HeroCard extends StatelessWidget {
   }
 }
 
-/// Chips para elegir la ciudad de exploración
+/// Chips para elegir la ciudad de exploración (Solo ciudades de México)
 class CityChips extends StatelessWidget {
   static const cities = [
-    'San Luis Potosí, MX',
+    'San Luis Potosí, SLP',
+    'Ciudad Valles, SLP',
+    'San Luis de la Paz, GTO',
     'CDMX, MX',
-    'Guadalajara, MX',
-    'Monterrey, MX',
-    'Barcelona, ES',
-    'Madrid, ES',
-    'Bogotá, CO',
+    'Guadalajara, JAL',
+    'Monterrey, NL',
+    'Querétaro, QRO',
+    'León, GTO',
   ];
 
   final String? selected;

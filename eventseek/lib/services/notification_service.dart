@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/event.dart';
@@ -17,7 +19,8 @@ class NotificationService {
   final ValueNotifier<List<NotificationItem>> notificationsNotifier =
       ValueNotifier<List<NotificationItem>>([]);
 
-  final Set<String> _notifiedStartingSoon = {};
+  /// Hitos notificados para evitar spam (ej: "ev123_120m", "ev123_60m", "ev123_30m")
+  final Set<String> _notifiedMilestones = {};
   RealtimeChannel? _realtimeChannel;
   Timer? _timer;
   bool _listening = false;
@@ -28,15 +31,66 @@ class NotificationService {
   List<NotificationItem> get notifications => notificationsNotifier.value;
   int get unreadCount => notifications.where((n) => !n.isRead).length;
 
-  void init({GlobalKey<ScaffoldMessengerState>? messengerKey}) {
+  String _storageKey(String key) {
+    final uid = supabase.auth.currentUser?.id ?? 'local_user';
+    return 'eventseek_notif_${key}_$uid';
+  }
+
+  /// Inicializa cargando las notificaciones guardadas en disco e inicia listeners
+  Future<void> init({GlobalKey<ScaffoldMessengerState>? messengerKey}) async {
     if (messengerKey != null) {
       scaffoldMessengerKey = messengerKey;
     }
+
+    await _loadFromLocalStorage();
+
     if (_listening) return;
     _listening = true;
 
     _subscribeToEventRealtime();
     _startPeriodicChecks();
+  }
+
+  /// Carga notificaciones guardadas previamente en SharedPreferences
+  Future<void> _loadFromLocalStorage() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final itemsRaw = prefs.getStringList(_storageKey('items')) ?? [];
+      final milestonesRaw =
+          prefs.getStringList(_storageKey('milestones')) ?? [];
+
+      if (itemsRaw.isNotEmpty) {
+        final items = <NotificationItem>[];
+        for (final raw in itemsRaw) {
+          try {
+            final map = jsonDecode(raw) as Map<String, dynamic>;
+            items.add(NotificationItem.fromJson(map));
+          } catch (_) {}
+        }
+        notificationsNotifier.value = items;
+      }
+
+      if (milestonesRaw.isNotEmpty) {
+        _notifiedMilestones.addAll(milestonesRaw);
+      }
+    } catch (e) {
+      debugPrint('Aviso: Error cargando notificaciones locales: $e');
+    }
+  }
+
+  /// Persiste la lista de notificaciones e hitos en SharedPreferences
+  Future<void> _saveToLocalStorage() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final itemsRaw = notificationsNotifier.value
+          .map((n) => jsonEncode(n.toJson()))
+          .toList();
+      await prefs.setStringList(_storageKey('items'), itemsRaw);
+      await prefs.setStringList(
+          _storageKey('milestones'), _notifiedMilestones.toList());
+    } catch (e) {
+      debugPrint('Aviso: Error guardando notificaciones locales: $e');
+    }
   }
 
   /// Suscripción a cambios en la tabla 'eventos' de Supabase (Realtime)
@@ -67,8 +121,10 @@ class NotificationService {
 
       if (eventId == null) return;
 
-      // Solo notificamos si el usuario tiene este evento en favoritos
-      if (!_favoritesService.isFavorite(eventId)) return;
+      // Solo notificamos si el usuario tiene este evento en favoritos o asistirá
+      final isFav = _favoritesService.isFavorite(eventId);
+      final isAtt = _favoritesService.isAttending(eventId);
+      if (!isFav && !isAtt) return;
 
       final eventName = newRecord['nombre']?.toString() ?? 'Evento';
       final newDesc = newRecord['descripcion']?.toString();
@@ -116,35 +172,141 @@ class NotificationService {
     }
   }
 
-  /// Revisa periódicamente si algún evento favorito está a punto de iniciar
+  /// Inicia el chequeo periódico tanto de eventos a los que se asistirá como favoritos
   void _startPeriodicChecks() {
     _timer?.cancel();
-    _timer = Timer.periodic(const Duration(minutes: 1), (_) {
+
+    // Verificación inicial inmediata
+    checkUpcomingAttendanceEvents();
+    checkUpcomingFavorites();
+
+    // Revisión automática cada 30 segundos
+    _timer = Timer.periodic(const Duration(seconds: 30), (_) {
+      checkUpcomingAttendanceEvents();
       checkUpcomingFavorites();
     });
   }
 
-  /// Verifica eventos que están a 2 horas o menos de comenzar
-  Future<void> checkUpcomingFavorites() async {
+  /// Revisa y dispara notificaciones para eventos a los que se confirmó asistencia:
+  /// - 2 horas antes (entre 61 y 120 minutos)
+  /// - 1 hora antes (entre 31 y 60 minutos)
+  /// - 30 minutos antes (entre 1 y 30 minutos)
+  Future<void> checkUpcomingAttendanceEvents([List<EventModel>? events]) async {
     try {
-      final favEvents = await _favoritesService.fetchFavoriteEvents();
+      final attendingEvents = events != null
+          ? events.where((e) => _favoritesService.isAttending(e.id)).toList()
+          : await _favoritesService.fetchAttendingEvents();
+      _evaluateAttendanceMilestones(attendingEvents);
+    } catch (_) {}
+  }
+
+  void _evaluateAttendanceMilestones(List<EventModel> events) {
+    final now = DateTime.now();
+
+    for (final e in events) {
+      if (!_favoritesService.isAttending(e.id)) continue;
+      if (e.startDate == null) continue;
+
+      final diff = e.startDate!.difference(now);
+      if (diff.isNegative) continue; // Ya comenzó o finalizó
+
+      final minutes = diff.inMinutes;
+      final place = e.place.isNotEmpty ? e.place : 'el lugar del evento';
+
+      // Hito 1: 2 horas antes (entre 61 y 120 minutos)
+      final key120 = '${e.id}_120m';
+      if (minutes <= 120 && minutes > 60) {
+        if (!_notifiedMilestones.contains(key120)) {
+          _notifiedMilestones.add(key120);
+          _saveToLocalStorage();
+          addNotification(
+            NotificationItem(
+              id: 'att_120m_${e.id}_${DateTime.now().millisecondsSinceEpoch}',
+              eventId: e.id,
+              eventName: e.name,
+              title: '⏰ En 2 horas: ¡Evento programado!',
+              message:
+                  '"${e.name}" comenzará en 2 horas en $place. ¡Ve preparándote!',
+              type: NotificationType.attendance,
+              timestamp: DateTime.now(),
+            ),
+          );
+        }
+      }
+
+      // Hito 2: 1 hora antes (entre 31 y 60 minutos)
+      final key60 = '${e.id}_60m';
+      if (minutes <= 60 && minutes > 30) {
+        _notifiedMilestones.add(key120); // Marcar anterior si entró directo en este rango
+        if (!_notifiedMilestones.contains(key60)) {
+          _notifiedMilestones.add(key60);
+          _saveToLocalStorage();
+          addNotification(
+            NotificationItem(
+              id: 'att_60m_${e.id}_${DateTime.now().millisecondsSinceEpoch}',
+              eventId: e.id,
+              eventName: e.name,
+              title: '⏰ En 1 hora: ¡Tu evento iniciará pronto!',
+              message:
+                  '"${e.name}" comenzará en 1 hora en $place. Revisa tus rutas y tiempos.',
+              type: NotificationType.attendance,
+              timestamp: DateTime.now(),
+            ),
+          );
+        }
+      }
+
+      // Hito 3: Media hora antes (entre 1 y 30 minutos)
+      final key30 = '${e.id}_30m';
+      if (minutes <= 30 && minutes > 0) {
+        _notifiedMilestones.add(key120);
+        _notifiedMilestones.add(key60);
+        if (!_notifiedMilestones.contains(key30)) {
+          _notifiedMilestones.add(key30);
+          _saveToLocalStorage();
+          addNotification(
+            NotificationItem(
+              id: 'att_30m_${e.id}_${DateTime.now().millisecondsSinceEpoch}',
+              eventId: e.id,
+              eventName: e.name,
+              title: '🚨 ¡Faltan 30 minutos!',
+              message:
+                  '"${e.name}" iniciará en 30 minutos. ¡Es momento de salir hacia $place!',
+              type: NotificationType.attendance,
+              timestamp: DateTime.now(),
+            ),
+          );
+        }
+      }
+    }
+  }
+
+  /// Verifica eventos favoritos generales que están a 2 horas o menos de comenzar
+  Future<void> checkUpcomingFavorites([List<EventModel>? events]) async {
+    try {
+      final favEvents = events != null
+          ? events.where((e) => _favoritesService.isFavorite(e.id)).toList()
+          : await _favoritesService.fetchFavoriteEvents();
       checkEventsStartingSoon(favEvents);
     } catch (_) {}
   }
 
-  /// Evalúa una lista de eventos y dispara alerta de proximidad de inicio
+  /// Evalúa una lista de eventos favoritos generales y avisa proximidad
   void checkEventsStartingSoon(List<EventModel> events) {
     final now = DateTime.now();
 
     for (final e in events) {
       if (!_favoritesService.isFavorite(e.id)) continue;
+      // Si ya está en asistencia, el flujo de asistencia maneja las alertas de 2h/1h/30m
+      if (_favoritesService.isAttending(e.id)) continue;
       if (e.startDate == null) continue;
 
       final diff = e.startDate!.difference(now);
-      // Si falta entre 1 minuto y 120 minutos (2 horas)
       if (!diff.isNegative && diff.inMinutes <= 120 && diff.inMinutes > 0) {
-        if (!_notifiedStartingSoon.contains(e.id)) {
-          _notifiedStartingSoon.add(e.id);
+        final keySoon = '${e.id}_fav_soon';
+        if (!_notifiedMilestones.contains(keySoon)) {
+          _notifiedMilestones.add(keySoon);
+          _saveToLocalStorage();
 
           final timeText = diff.inMinutes > 60
               ? 'en aprox. ${(diff.inMinutes / 60).toStringAsFixed(0)} hora(s)'
@@ -155,9 +317,9 @@ class NotificationService {
               id: 'soon_${e.id}_${DateTime.now().millisecondsSinceEpoch}',
               eventId: e.id,
               eventName: e.name,
-              title: '⏰ ¡Tu evento comenzará pronto!',
+              title: '⏰ ¡Tu evento favorito comenzará pronto!',
               message:
-                  '"${e.name}" iniciará $timeText. ¡Prepárate para asistir!',
+                  '"${e.name}" iniciará $timeText. ¡Aún puedes confirmar tu asistencia!',
               type: NotificationType.startingSoon,
               timestamp: DateTime.now(),
             ),
@@ -167,12 +329,13 @@ class NotificationService {
     }
   }
 
-  /// Agrega una notificación y muestra aviso in-app si corresponde
+  /// Agrega una notificación, persiste en almacenamiento local y muestra aviso in-app
   void addNotification(NotificationItem item) {
     final list = [item, ...notificationsNotifier.value];
     notificationsNotifier.value = list;
+    _saveToLocalStorage();
 
-    // SnackBar in-app discreto
+    // SnackBar in-app discreto si la app está en primer plano
     if (scaffoldMessengerKey?.currentState != null) {
       scaffoldMessengerKey!.currentState!.showSnackBar(
         SnackBar(
@@ -189,7 +352,9 @@ class NotificationService {
                     ? Icons.celebration
                     : item.type == NotificationType.descriptionChange
                         ? Icons.edit_note
-                        : Icons.alarm,
+                        : item.type == NotificationType.attendance
+                            ? Icons.alarm_on
+                            : Icons.alarm,
                 color: const Color(0xFF22D3EE),
                 size: 20,
               ),
@@ -233,6 +398,7 @@ class NotificationService {
       return n;
     }).toList();
     notificationsNotifier.value = updated;
+    _saveToLocalStorage();
   }
 
   void markAllAsRead() {
@@ -240,10 +406,12 @@ class NotificationService {
         .map((n) => n.copyWith(isRead: true))
         .toList();
     notificationsNotifier.value = updated;
+    _saveToLocalStorage();
   }
 
   void clearAll() {
     notificationsNotifier.value = [];
+    _saveToLocalStorage();
   }
 
   void dispose() {

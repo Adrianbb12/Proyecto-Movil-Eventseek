@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../models/event.dart';
 import '../services/event_service.dart';
+import '../services/geocode_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/event_category_helper.dart';
 import '../widgets/common_widgets.dart';
@@ -11,16 +13,19 @@ import '../widgets/common_widgets.dart';
 /// Revisa las fechas del evento; regresa el mensaje de error o null si son válidas.
 String? validateSchedule(DateTime? start, DateTime? end, DateTime now) {
   if (start == null || end == null) return 'Elige inicio y término';
-  if (!start.isAfter(now)) return 'El inicio debe ser en el futuro';
+  if (!start.isAfter(now.subtract(const Duration(minutes: 5)))) {
+    return 'El inicio debe ser en el futuro';
+  }
   if (!end.isAfter(start)) return 'El término debe ser después del inicio';
   return null;
 }
 
-/// Formulario para publicar un evento con mapa protagónico y diseño compacto.
+/// Formulario para publicar o reutilizar un evento con mapa protagónico y detección automática de dirección.
 class CreateEventScreen extends StatefulWidget {
   final LatLng? me;
+  final EventModel? initialEvent;
 
-  const CreateEventScreen({super.key, this.me});
+  const CreateEventScreen({super.key, this.me, this.initialEvent});
 
   @override
   State<CreateEventScreen> createState() => _CreateEventScreenState();
@@ -28,6 +33,8 @@ class CreateEventScreen extends StatefulWidget {
 
 class _CreateEventScreenState extends State<CreateEventScreen> {
   static const _slp = LatLng(22.1565, -100.9855); // San Luis Potosí
+  static const _valles = LatLng(21.9897, -99.0142); // Ciudad Valles, SLP
+  static const _slpaz = LatLng(21.2975, -100.5167); // San Luis de la Paz, Guanajuato
   static const _cdmx = LatLng(19.4326, -99.1332); // CDMX
 
   final _formKey = GlobalKey<FormState>();
@@ -47,10 +54,47 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
   bool _free = false;
   LatLng? _pin;
   bool _saving = false;
+  bool _isGeocoding = false;
 
   @override
   void initState() {
     super.initState();
+    final now = DateTime.now();
+
+    if (widget.initialEvent != null) {
+      final ev = widget.initialEvent!;
+      _name.text = ev.name;
+      _description.text = ev.description;
+      _address.text = ev.place;
+      _free = ev.price == 0;
+      _price.text = _free ? '' : ev.price.toStringAsFixed(ev.price % 1 == 0 ? 0 : 2);
+      _selectedCategory = ev.category;
+      _pin = ev.position;
+
+      // Seleccionar automáticamente la fecha del día de hoy
+      final origStart = ev.startDate;
+      int startHour = origStart != null ? origStart.hour : (now.hour + 1);
+      int startMinute = origStart != null ? origStart.minute : 0;
+
+      var defaultStart = DateTime(now.year, now.month, now.day, startHour, startMinute);
+      if (defaultStart.isBefore(now)) {
+        // Si la hora ya pasó en el día de hoy, programar para la próxima hora
+        defaultStart = DateTime(now.year, now.month, now.day, now.hour + 1, 0);
+      }
+
+      final duration = (ev.startDate != null && ev.endDate != null)
+          ? ev.endDate!.difference(ev.startDate!)
+          : const Duration(hours: 3);
+
+      _start = defaultStart;
+      _end = defaultStart.add(duration > Duration.zero ? duration : const Duration(hours: 3));
+    } else {
+      // Estado de creación original: fecha del día de hoy preseleccionada automáticamente
+      final defaultStart = DateTime(now.year, now.month, now.day, now.hour + 1, 0);
+      _start = defaultStart;
+      _end = defaultStart.add(const Duration(hours: 3));
+    }
+
     _loadCategories();
   }
 
@@ -114,6 +158,25 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
     return '${two(d.day)}/${two(d.month)} · ${two(d.hour)}:${two(d.minute)}';
   }
 
+  Future<void> _detectAddressFromPin(LatLng point) async {
+    setState(() => _isGeocoding = true);
+    try {
+      final res = await GeocodeService.reverseGeocode(
+        point.latitude,
+        point.longitude,
+      );
+      if (!mounted) return;
+      if (res != null && res.formattedAddress.isNotEmpty) {
+        setState(() {
+          _address.text = res.formattedAddress;
+        });
+      }
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _isGeocoding = false);
+    }
+  }
+
   void _toast(String text) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -149,7 +212,9 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
         price: _free ? 0 : double.parse(_price.text.replaceAll(',', '.')),
       );
       if (!mounted) return;
-      _toast('🎉 Evento publicado exitosamente');
+      _toast(widget.initialEvent != null
+          ? '🎉 Evento reutilizado y publicado exitosamente'
+          : '🎉 Evento publicado exitosamente');
       Navigator.of(context).pop(true);
     } catch (error) {
       if (!mounted) return;
@@ -171,9 +236,9 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
           icon: const Icon(Icons.arrow_back, color: Colors.white),
           onPressed: () => Navigator.of(context).pop(),
         ),
-        title: const Text(
-          'Crear evento',
-          style: TextStyle(
+        title: Text(
+          widget.initialEvent != null ? 'Reutilizar Evento' : 'Crear Evento',
+          style: const TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.w800,
             color: Colors.white,
@@ -328,32 +393,94 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
                 icon: Icons.place,
                 children: [
                   _compactTextField(
-                    label: 'Dirección o nombre del lugar',
-                    hint: 'Ej. Calle Morelos #123, Centro Histórico',
+                    label: 'Dirección (Calle, número y colonia)',
+                    hint: 'Toca el mapa para autodetectar o edita aquí...',
                     controller: _address,
                     icon: Icons.place_outlined,
+                    trailing: _isGeocoding
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: Padding(
+                              padding: EdgeInsets.all(12),
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppColors.cyan,
+                              ),
+                            ),
+                          )
+                        : const Icon(
+                            Icons.edit_note,
+                            size: 18,
+                            color: AppColors.textDim,
+                          ),
                     validator: (v) => (v == null || v.trim().isEmpty)
-                        ? 'Ingresa la dirección o lugar'
+                        ? 'Toca el mapa para marcar y detectar la dirección'
                         : null,
                   ),
-                  const SizedBox(height: 10),
-
-                  // Accesos rápidos para centrar el mapa
-                  Row(
-                    children: [
-                      const Text(
-                        'Centrar en:',
-                        style: TextStyle(color: AppColors.textDim, fontSize: 11),
-                      ),
-                      const SizedBox(width: 6),
-                      _quickCityChip('San Luis Potosí', _slp),
-                      const SizedBox(width: 6),
-                      _quickCityChip('CDMX', _cdmx),
-                      if (widget.me != null) ...[
-                        const SizedBox(width: 6),
-                        _quickCityChip('Mi GPS', widget.me!),
+                  if (_isGeocoding) ...[
+                    const SizedBox(height: 5),
+                    const Row(
+                      children: [
+                        SizedBox(
+                          width: 12,
+                          height: 12,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 1.5,
+                            color: AppColors.cyan,
+                          ),
+                        ),
+                        SizedBox(width: 8),
+                        Text(
+                          'Identificando calle, número y colonia desde el mapa...',
+                          style: TextStyle(
+                            color: AppColors.cyan,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                       ],
-                    ],
+                    ),
+                  ] else if (_address.text.isNotEmpty) ...[
+                    const SizedBox(height: 5),
+                    const Row(
+                      children: [
+                        Icon(Icons.check_circle_outline, size: 13, color: AppColors.cyan),
+                        SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            'Dirección detectada. Puedes editar libremente para corregir o agregar detalles.',
+                            style: TextStyle(color: AppColors.textDim, fontSize: 10),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+
+                  // Accesos rápidos para centrar el mapa (ciudades mexicanas)
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        const Text(
+                          'Centrar en:',
+                          style: TextStyle(color: AppColors.textDim, fontSize: 11),
+                        ),
+                        const SizedBox(width: 6),
+                        _quickCityChip('San Luis Potosí', _slp),
+                        const SizedBox(width: 6),
+                        _quickCityChip('Cd. Valles', _valles),
+                        const SizedBox(width: 6),
+                        _quickCityChip('San Luis de la Paz', _slpaz),
+                        const SizedBox(width: 6),
+                        _quickCityChip('CDMX', _cdmx),
+                        if (widget.me != null) ...[
+                          const SizedBox(width: 6),
+                          _quickCityChip('Mi GPS', widget.me!),
+                        ],
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 10),
 
@@ -430,6 +557,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
     bool enabled = true,
     TextInputType keyboardType = TextInputType.text,
     String? Function(String?)? validator,
+    Widget? trailing,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -458,6 +586,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
             hintStyle:
                 const TextStyle(color: AppColors.textDim, fontSize: 12),
             prefixIcon: Icon(icon, size: 16, color: AppColors.textDim),
+            suffixIcon: trailing,
             filled: true,
             fillColor: enabled ? AppColors.field : AppColors.bg,
             contentPadding:
@@ -641,9 +770,12 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
           FlutterMap(
             mapController: _mapController,
             options: MapOptions(
-              initialCenter: widget.me ?? _slp,
+              initialCenter: _pin ?? widget.me ?? _slp,
               initialZoom: 14.5,
-              onTap: (_, point) => setState(() => _pin = point),
+              onTap: (_, point) {
+                setState(() => _pin = point);
+                _detectAddressFromPin(point);
+              },
             ),
             children: [
               TileLayer(

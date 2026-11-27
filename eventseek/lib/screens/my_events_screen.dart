@@ -4,12 +4,15 @@ import '../models/event.dart';
 import '../services/event_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/event_category_helper.dart';
+import '../widgets/attendees_sheet.dart';
 import 'create_event_screen.dart';
 import 'edit_event_screen.dart';
 import 'event_detail_screen.dart';
 
 class MyEventsScreen extends StatefulWidget {
-  const MyEventsScreen({super.key});
+  final bool? showBackButton;
+
+  const MyEventsScreen({super.key, this.showBackButton});
 
   @override
   State<MyEventsScreen> createState() => _MyEventsScreenState();
@@ -80,6 +83,93 @@ class _MyEventsScreenState extends State<MyEventsScreen> {
     }
   }
 
+  Future<void> _reuseEvent(EventModel event) async {
+    final created = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => CreateEventScreen(initialEvent: event),
+      ),
+    );
+    if (created == true) {
+      _loadMyEvents();
+    }
+  }
+
+  Future<void> _deleteEvent(EventModel event) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.card,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: AppColors.border),
+        ),
+        title: const Row(
+          children: [
+            Icon(Icons.delete_outline, color: AppColors.pink, size: 22),
+            SizedBox(width: 8),
+            Text(
+              'Eliminar Evento',
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w800,
+                fontSize: 16,
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          '¿Estás seguro de que deseas eliminar permanentemente "${event.name}" de tus eventos finalizados?\n\nEsta acción no se puede deshacer.',
+          style: const TextStyle(
+            color: AppColors.textDim,
+            fontSize: 13,
+            height: 1.4,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar', style: TextStyle(color: AppColors.textDim)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.pink,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text(
+              'Eliminar',
+              style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+
+    try {
+      await _eventService.deleteEvent(event.id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text('✓ Evento finalizado eliminado de la lista'),
+        ),
+      );
+      _loadMyEvents();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text('Error al eliminar evento: $e'),
+        ),
+      );
+    }
+  }
+
   Future<void> _openEdit(EventModel event) async {
     final updated = await Navigator.of(context).push<bool>(
       MaterialPageRoute(builder: (_) => EditEventScreen(event: event)),
@@ -133,6 +223,8 @@ class _MyEventsScreenState extends State<MyEventsScreen> {
                                   return _MyEventCard(
                                     event: event,
                                     onEdit: () => _openEdit(event),
+                                    onReuse: () => _reuseEvent(event),
+                                    onDelete: () => _deleteEvent(event),
                                     onView: () {
                                       Navigator.of(context).push(
                                         MaterialPageRoute(
@@ -166,10 +258,27 @@ class _MyEventsScreenState extends State<MyEventsScreen> {
   }
 
   Widget _buildHeader() {
+    final canPop = widget.showBackButton ?? Navigator.canPop(context);
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 14, 16, 10),
+      padding: EdgeInsets.fromLTRB(canPop ? 12 : 20, 14, 16, 10),
       child: Row(
         children: [
+          if (canPop) ...[
+            Container(
+              margin: const EdgeInsets.only(right: 10),
+              decoration: BoxDecoration(
+                color: AppColors.field,
+                shape: BoxShape.circle,
+                border: Border.all(color: AppColors.border),
+              ),
+              child: IconButton(
+                icon: const Icon(Icons.arrow_back, color: Colors.white, size: 20),
+                tooltip: 'Regresar al perfil',
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ),
+          ],
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
@@ -339,17 +448,23 @@ class _MyEventCard extends StatelessWidget {
   final EventModel event;
   final VoidCallback onEdit;
   final VoidCallback onView;
+  final VoidCallback onReuse;
+  final VoidCallback onDelete;
 
   const _MyEventCard({
     required this.event,
     required this.onEdit,
     required this.onView,
+    required this.onReuse,
+    required this.onDelete,
   });
 
   @override
   Widget build(BuildContext context) {
     final catIcon = EventCategoryHelper.getIcon(event.category);
     final catGradient = EventCategoryHelper.getGradient(event.category);
+    final isFinalized =
+        event.status.toLowerCase() == 'finalizado' || event.isPast;
 
     String statusLabel = 'PUBLICADO';
     Color statusColor = AppColors.purple;
@@ -358,7 +473,7 @@ class _MyEventCard extends StatelessWidget {
         event.status.toLowerCase() == 'abierto') {
       statusLabel = 'EN CURSO / ABIERTO';
       statusColor = AppColors.cyan;
-    } else if (event.status.toLowerCase() == 'finalizado' || event.isPast) {
+    } else if (isFinalized) {
       statusLabel = 'FINALIZADO';
       statusColor = AppColors.textDim;
     }
@@ -511,56 +626,162 @@ class _MyEventCard extends StatelessWidget {
                 ],
                 const SizedBox(height: 14),
 
-                // Botones de acción: Editar detalles y Ver detalle
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: onEdit,
+                // Botones de acción según el estado del evento
+                if (isFinalized) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          onPressed: onReuse,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.purple,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                          ),
+                          icon: const Icon(Icons.restart_alt,
+                              size: 16, color: Colors.white),
+                          label: const Text(
+                            'Reutilizar Evento',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        onPressed: onDelete,
                         style: OutlinedButton.styleFrom(
-                          side: const BorderSide(color: AppColors.purple),
+                          side: BorderSide(
+                              color: AppColors.pink.withOpacity(0.7)),
+                          backgroundColor: AppColors.pink.withOpacity(0.08),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          padding: const EdgeInsets.symmetric(
+                              vertical: 10, horizontal: 12),
                         ),
-                        icon: const Icon(Icons.edit_outlined,
-                            size: 16, color: AppColors.purple),
+                        icon: const Icon(Icons.delete_outline,
+                            size: 16, color: AppColors.pink),
                         label: const Text(
-                          'Editar Detalles',
+                          'Eliminar',
                           style: TextStyle(
-                            color: AppColors.purple,
+                            color: AppColors.pink,
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    width: double.infinity,
+                    child: TextButton.icon(
+                      onPressed: () => AttendeesSheet.show(context, event),
+                      icon: const Icon(Icons.people_outline,
+                          size: 13, color: AppColors.cyan),
+                      label: const Text(
+                        'Ver personas que asistieron',
+                        style:
+                            TextStyle(color: AppColors.cyan, fontSize: 11),
+                      ),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: onView,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.field,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                  ),
+                  SizedBox(
+                    width: double.infinity,
+                    child: TextButton.icon(
+                      onPressed: onView,
+                      icon: const Icon(Icons.visibility_outlined,
+                          size: 13, color: AppColors.textDim),
+                      label: const Text(
+                        'Ver detalles anteriores del evento',
+                        style:
+                            TextStyle(color: AppColors.textDim, fontSize: 11),
+                      ),
+                    ),
+                  ),
+                ] else ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: onEdit,
+                          style: OutlinedButton.styleFrom(
+                            side: const BorderSide(color: AppColors.purple),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            padding: const EdgeInsets.symmetric(vertical: 10),
                           ),
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                        ),
-                        icon: const Icon(Icons.visibility_outlined,
-                            size: 16, color: Colors.white70),
-                        label: const Text(
-                          'Ver Evento',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
+                          icon: const Icon(Icons.edit_outlined,
+                              size: 16, color: AppColors.purple),
+                          label: const Text(
+                            'Editar Detalles',
+                            style: TextStyle(
+                              color: AppColors.purple,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                       ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          onPressed: onView,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.field,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                          ),
+                          icon: const Icon(Icons.visibility_outlined,
+                              size: 16, color: Colors.white70),
+                          label: const Text(
+                            'Ver Evento',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () => AttendeesSheet.show(context, event),
+                      style: OutlinedButton.styleFrom(
+                        side: BorderSide(
+                            color: AppColors.cyan.withOpacity(0.5)),
+                        backgroundColor: AppColors.cyan.withOpacity(0.06),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        padding: const EdgeInsets.symmetric(vertical: 9),
+                      ),
+                      icon: const Icon(Icons.people_alt_outlined,
+                          size: 16, color: AppColors.cyan),
+                      label: const Text(
+                        'Ver lista de asistentes confirmados',
+                        style: TextStyle(
+                          color: AppColors.cyan,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ],
             ),
           ),

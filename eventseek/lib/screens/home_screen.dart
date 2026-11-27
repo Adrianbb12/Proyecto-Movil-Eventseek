@@ -3,6 +3,8 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../models/event.dart';
+import '../models/event_filters.dart';
+import '../models/notification_item.dart';
 import '../services/event_service.dart';
 import '../services/favorites_service.dart';
 import '../services/notification_service.dart';
@@ -10,6 +12,7 @@ import '../theme/app_theme.dart';
 import '../utils/event_category_helper.dart';
 import '../widgets/animated_favorite_button.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/filters_dialog.dart';
 import '../widgets/notifications_sheet.dart';
 import 'create_event_screen.dart';
 import 'event_detail_screen.dart';
@@ -32,9 +35,11 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _loadingEvents = true;
   int _chip = 0;
   int _tab = 0;
-  String _selectedCity = 'San Luis Potosí, MX';
+  String _selectedCity = 'San Luis Potosí, SLP';
 
   final _searchController = TextEditingController();
+  final _scrollController = ScrollController();
+  EventFilters _filters = const EventFilters();
   List<EventModel> _events = [];
 
   final _eventService = EventService();
@@ -55,6 +60,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _searchController.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -83,7 +89,8 @@ class _HomeScreenState extends State<HomeScreen> {
       });
 
       _favoritesService.cacheEvents(events);
-      _notificationService.checkEventsStartingSoon(events);
+      _notificationService.checkUpcomingAttendanceEvents(events);
+      _notificationService.checkUpcomingFavorites(events);
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -215,24 +222,58 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  String _normalize(String s) {
+    return s
+        .toLowerCase()
+        .replaceAll('á', 'a')
+        .replaceAll('é', 'e')
+        .replaceAll('í', 'i')
+        .replaceAll('ó', 'o')
+        .replaceAll('ú', 'u')
+        .replaceAll('ü', 'u')
+        .trim();
+  }
+
+  Future<void> _openFilters() async {
+    final categories = _events.map((e) => e.category).toSet().toList()..sort();
+    final result = await showFiltersDialog(
+      context,
+      current: _filters,
+      categories: categories.isNotEmpty ? categories : AppCategories.list,
+      hasLocation: _me != null,
+    );
+    if (result != null) setState(() => _filters = result);
+  }
+
   List<EventModel> get _filtered {
-    final query = _searchController.text.trim().toLowerCase();
+    final query = _normalize(_searchController.text);
 
     return _events.where((e) {
-      // 1. Filtro de búsqueda
+      // 0. Filtros avanzados (precio, gratis, distancia, categorías)
+      if (!_filters.matches(e, _me)) return false;
+
+      // 1. Filtro de búsqueda (insensible a acentos y mayúsculas)
       if (query.isNotEmpty) {
-        final matchesName = e.name.toLowerCase().contains(query);
-        final matchesPlace = e.place.toLowerCase().contains(query);
-        final matchesCat = e.category.toLowerCase().contains(query);
-        if (!matchesName && !matchesPlace && !matchesCat) return false;
+        final matchesName = _normalize(e.name).contains(query);
+        final matchesPlace = _normalize(e.place).contains(query);
+        final matchesCat = _normalize(e.category).contains(query);
+        final matchesDesc = _normalize(e.description).contains(query);
+        if (!matchesName && !matchesPlace && !matchesCat && !matchesDesc) {
+          return false;
+        }
       }
 
       // 2. Filtro de categoría
-      if (_chip == 0) return true; // Todos
-      if (_chip == 1) return e.trending; // Destacados
+      if (_chip != 0 && _chip < _chips.length) {
+        final selectedCategory = _normalize(_chips[_chip]);
+        final eventCategory = _normalize(e.category);
+        if (!eventCategory.contains(selectedCategory) &&
+            !selectedCategory.contains(eventCategory)) {
+          return false;
+        }
+      }
 
-      final selectedCategory = _chips[_chip].toLowerCase();
-      return e.category.toLowerCase().contains(selectedCategory);
+      return true;
     }).toList();
   }
 
@@ -254,7 +295,7 @@ class _HomeScreenState extends State<HomeScreen> {
         onExploreTap: () => setState(() => _tab = 0),
       );
     } else if (_tab == 3) {
-      body = const MyEventsScreen();
+      body = const MyEventsScreen(showBackButton: false);
     } else {
       body = _buildExploreView();
     }
@@ -277,10 +318,7 @@ class _HomeScreenState extends State<HomeScreen> {
   // ---------- Vista principal de Explorar (Enfocada en UX/UI) ----------
   Widget _buildExploreView() {
     final upcoming = _filtered;
-    final featuredEvents = _events.where((e) => e.trending).toList();
-    final carouselEvents = featuredEvents.isNotEmpty
-        ? featuredEvents
-        : (_events.take(5).toList());
+    final carouselEvents = _events.take(6).toList();
 
     return SafeArea(
       child: RefreshIndicator(
@@ -288,6 +326,7 @@ class _HomeScreenState extends State<HomeScreen> {
         backgroundColor: AppColors.card,
         onRefresh: _loadEvents,
         child: ListView(
+          controller: _scrollController,
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
           children: [
             // Barra superior con selector de ciudad y perfil
@@ -306,12 +345,25 @@ class _HomeScreenState extends State<HomeScreen> {
             _buildCategoryChips(),
             const SizedBox(height: 22),
 
-            // Sección 1: Carrusel de eventos destacados ("Este fin de semana")
+            // Sección 1: Carrusel de eventos ("Este fin de semana")
             if (!_loadingEvents && carouselEvents.isNotEmpty && _chip == 0) ...[
               _buildSectionHeader(
                 title: 'Este fin de semana',
                 actionLabel: 'Ver todos',
-                onAction: () => setState(() => _chip = 1), // Ir a Destacados
+                onAction: () {
+                  setState(() {
+                    _chip = 0;
+                    _searchController.clear();
+                    _filters = const EventFilters();
+                  });
+                  if (_scrollController.hasClients) {
+                    _scrollController.animateTo(
+                      430,
+                      duration: const Duration(milliseconds: 350),
+                      curve: Curves.easeOutCubic,
+                    );
+                  }
+                },
               ),
               const SizedBox(height: 12),
               _buildFeaturedCarousel(carouselEvents),
@@ -340,10 +392,23 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               )
             else ...[
-              // Sección 2: Lista vertical "Cerca de ti"
+              // Sección 2: Lista vertical con acción "Ver todos" funcional
               _buildSectionHeader(
-                title: _chip == 0 ? 'Cerca de ti' : _chips[_chip],
-                actionLabel: '${upcoming.length} eventos',
+                title: _chip == 0
+                    ? (_searchController.text.isNotEmpty ? 'Resultados de búsqueda' : 'Todos los eventos')
+                    : _chips[_chip],
+                actionLabel: (_chip != 0 || _searchController.text.isNotEmpty || _filters.isActive)
+                    ? 'Ver todos (${_events.length})'
+                    : '${upcoming.length} eventos',
+                onAction: (_chip != 0 || _searchController.text.isNotEmpty || _filters.isActive)
+                    ? () {
+                        setState(() {
+                          _chip = 0;
+                          _searchController.clear();
+                          _filters = const EventFilters();
+                        });
+                      }
+                    : null,
               ),
               const SizedBox(height: 12),
 
@@ -426,47 +491,64 @@ class _HomeScreenState extends State<HomeScreen> {
         const Spacer(),
 
         // Campana de notificaciones con badge interactivo
-        Stack(
-          children: [
-            IconButton(
-              tooltip: 'Notificaciones',
-              onPressed: () => NotificationsSheet.show(context),
-              icon: const Icon(Icons.notifications_none,
-                  color: Colors.white, size: 22),
-            ),
-            ValueListenableBuilder<List>(
-              valueListenable: _notificationService.notificationsNotifier,
-              builder: (_, notifs, __) {
-                final unread = _notificationService.unreadCount;
-                if (unread == 0) return const SizedBox.shrink();
-                return Positioned(
-                  right: 8,
-                  top: 8,
-                  child: Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: const BoxDecoration(
-                      color: Color(0xFFF97316),
-                      shape: BoxShape.circle,
-                    ),
-                    constraints: const BoxConstraints(
-                      minWidth: 16,
-                      minHeight: 16,
-                    ),
-                    child: Center(
-                      child: Text(
-                        '$unread',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 9,
-                          fontWeight: FontWeight.w800,
+        ValueListenableBuilder<List<NotificationItem>>(
+          valueListenable: _notificationService.notificationsNotifier,
+          builder: (_, notifs, __) {
+            final unread = _notificationService.unreadCount;
+            final hasUnread = unread > 0;
+            return Stack(
+              clipBehavior: Clip.none,
+              children: [
+                IconButton(
+                  tooltip: 'Notificaciones',
+                  onPressed: () => NotificationsSheet.show(context),
+                  icon: Icon(
+                    hasUnread
+                        ? Icons.notifications_active
+                        : Icons.notifications_none,
+                    color: hasUnread ? AppColors.cyan : Colors.white,
+                    size: 22,
+                  ),
+                ),
+                if (hasUnread)
+                  Positioned(
+                    right: 6,
+                    top: 6,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 5, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: AppColors.pink,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: AppColors.card, width: 1.5),
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.pink.withOpacity(0.5),
+                            blurRadius: 6,
+                            spreadRadius: 1,
+                          ),
+                        ],
+                      ),
+                      constraints: const BoxConstraints(
+                        minWidth: 18,
+                        minHeight: 18,
+                      ),
+                      child: Center(
+                        child: Text(
+                          unread > 99 ? '99+' : '$unread',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 9,
+                            fontWeight: FontWeight.w900,
+                            height: 1,
+                          ),
                         ),
                       ),
                     ),
                   ),
-                );
-              },
-            ),
-          ],
+              ],
+            );
+          },
         ),
 
         // Avatar de usuario
@@ -570,12 +652,23 @@ class _HomeScreenState extends State<HomeScreen> {
           decoration: BoxDecoration(
             color: AppColors.card,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.border),
+            border: Border.all(
+              color: _filters.isActive ? AppColors.cyan : AppColors.border,
+            ),
           ),
-          child: IconButton(
-            tooltip: 'Filtros',
-            icon: const Icon(Icons.tune, color: AppColors.cyan, size: 20),
-            onPressed: () {},
+          child: Badge(
+            isLabelVisible: _filters.isActive,
+            backgroundColor: AppColors.cyan,
+            smallSize: 8,
+            child: IconButton(
+              tooltip: 'Filtros avanzados',
+              icon: Icon(
+                Icons.tune,
+                color: _filters.isActive ? AppColors.cyan : Colors.white70,
+                size: 20,
+              ),
+              onPressed: _openFilters,
+            ),
           ),
         ),
       ],
@@ -903,7 +996,10 @@ class _HomeScreenState extends State<HomeScreen> {
             TextButton.icon(
               onPressed: () {
                 _searchController.clear();
-                setState(() => _chip = 0);
+                setState(() {
+                  _chip = 0;
+                  _filters = const EventFilters();
+                });
               },
               icon: const Icon(Icons.refresh, size: 16),
               label: const Text('Restablecer filtros'),

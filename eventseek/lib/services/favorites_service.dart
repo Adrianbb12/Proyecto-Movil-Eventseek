@@ -109,9 +109,10 @@ class FavoritesService {
       await prefs.setStringList(
           _storageKey('att_ids'), attendingIdsNotifier.value.toList());
 
-      // Guardar también la información básica de los eventos favoritos
+      // Guardar también la información básica de los eventos favoritos y a los que se asistirá
       final rawEvents = <String>[];
-      for (final id in favoriteIdsNotifier.value) {
+      final allTrackedIds = favoriteIdsNotifier.value.union(attendingIdsNotifier.value);
+      for (final id in allTrackedIds) {
         final ev = _eventsCache[id];
         if (ev != null) {
           rawEvents.add(jsonEncode({
@@ -306,6 +307,34 @@ class FavoritesService {
         result.add(cached.copyWith(
           isFavorite: true,
           isAttending: isAttending(id),
+        ));
+      }
+    }
+
+    return result;
+  }
+
+  /// Obtiene los eventos a los que el usuario confirmó asistencia
+  Future<List<EventModel>> fetchAttendingEvents() async {
+    await init();
+    final ids = attendingIdsNotifier.value.toList();
+    if (ids.isEmpty) return [];
+
+    try {
+      final fetched = await _eventService.fetchEventsByIds(ids);
+      for (final e in fetched) {
+        _eventsCache[e.id] = e;
+      }
+      await _saveToLocalStorage();
+    } catch (_) {}
+
+    final result = <EventModel>[];
+    for (final id in ids) {
+      final cached = _eventsCache[id];
+      if (cached != null) {
+        result.add(cached.copyWith(
+          isFavorite: isFavorite(id),
+          isAttending: true,
         ));
       }
     }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/event.dart';
+import '../models/notification_item.dart';
 import '../services/favorites_service.dart';
 import '../services/notification_service.dart';
 import '../theme/app_theme.dart';
@@ -25,13 +26,13 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
   List<EventModel> _favoriteEvents = [];
   bool _loading = true;
   String? _errorMessage;
-  int _activeFilter = 0; // 0: Todos, 1: Asistiré, 2: Próximos, 3: Pasados / Recurrentes
+  int _activeFilter = 0; // 0: Todos, 1: Asistiré, 2: Próximos, 3: Recurrentes
 
   final _filters = const [
     'Todos',
     'Asistiré',
     'Próximos',
-    'Pasados / Recurrentes',
+    'Recurrentes',
   ];
 
   @override
@@ -61,7 +62,8 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
       });
 
       // Checar eventos que están por iniciar
-      NotificationService().checkEventsStartingSoon(events);
+      NotificationService().checkUpcomingAttendanceEvents(events);
+      NotificationService().checkUpcomingFavorites(events);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -232,46 +234,63 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
           ),
           const Spacer(),
           // Campana de notificaciones con badge de no leídas
-          Stack(
-            children: [
-              IconButton(
-                tooltip: 'Notificaciones',
-                onPressed: () => NotificationsSheet.show(context),
-                icon: const Icon(Icons.notifications_none, color: Colors.white),
-              ),
-              ValueListenableBuilder<List>(
-                valueListenable: notifService.notificationsNotifier,
-                builder: (_, notifs, __) {
-                  final unread = notifService.unreadCount;
-                  if (unread == 0) return const SizedBox.shrink();
-                  return Positioned(
-                    right: 8,
-                    top: 8,
-                    child: Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: const BoxDecoration(
-                        color: AppColors.pink,
-                        shape: BoxShape.circle,
-                      ),
-                      constraints: const BoxConstraints(
-                        minWidth: 16,
-                        minHeight: 16,
-                      ),
-                      child: Center(
-                        child: Text(
-                          '$unread',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 9,
-                            fontWeight: FontWeight.w800,
+          ValueListenableBuilder<List<NotificationItem>>(
+            valueListenable: notifService.notificationsNotifier,
+            builder: (_, notifs, __) {
+              final unread = notifService.unreadCount;
+              final hasUnread = unread > 0;
+              return Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  IconButton(
+                    tooltip: 'Notificaciones',
+                    onPressed: () => NotificationsSheet.show(context),
+                    icon: Icon(
+                      hasUnread
+                          ? Icons.notifications_active
+                          : Icons.notifications_none,
+                      color: hasUnread ? AppColors.cyan : Colors.white,
+                    ),
+                  ),
+                  if (hasUnread)
+                    Positioned(
+                      right: 6,
+                      top: 6,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 5, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppColors.pink,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: AppColors.card, width: 1.5),
+                          boxShadow: [
+                            BoxShadow(
+                              color: AppColors.pink.withOpacity(0.5),
+                              blurRadius: 6,
+                              spreadRadius: 1,
+                            ),
+                          ],
+                        ),
+                        constraints: const BoxConstraints(
+                          minWidth: 18,
+                          minHeight: 18,
+                        ),
+                        child: Center(
+                          child: Text(
+                            unread > 99 ? '99+' : '$unread',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 9,
+                              fontWeight: FontWeight.w900,
+                              height: 1,
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  );
-                },
-              ),
-            ],
+                ],
+              );
+            },
           ),
         ],
       ),
@@ -367,9 +386,9 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
       message = 'No tienes eventos próximos en favoritos.';
       sub = 'Los eventos futuros que guardes aparecerán listados aquí.';
     } else if (_activeFilter == 3) {
-      message = 'No hay eventos pasados o recurrentes.';
+      message = 'No hay eventos recurrentes.';
       sub =
-          'Los eventos a los que asististe o que ya pasaron y volverán a ocurrir se agrupan en esta sección.';
+          'Los eventos a los que asististe o que volverán a ocurrir se agrupan en esta sección.';
     }
 
     return ListView(
@@ -547,7 +566,7 @@ class _FavoriteCard extends StatelessWidget {
                     Positioned(
                       left: 10,
                       bottom: 8,
-                      child: _chipBadge('PASADO (RECURRENTE)', AppColors.textDim),
+                      child: _chipBadge('RECURRENTE', AppColors.textDim),
                     ),
                   Positioned(
                     right: 8,

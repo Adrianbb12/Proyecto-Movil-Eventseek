@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../models/event.dart';
@@ -129,6 +130,7 @@ class EventService {
       'inicio': start.toUtc().toIso8601String(),
       'termino': end.toUtc().toIso8601String(),
       'costo': price,
+      'estado': 'publicado',
     });
   }
 
@@ -291,5 +293,98 @@ class EventService {
     if (updates.isEmpty) return;
 
     await supabase.from('eventos').update(updates).eq('id', eventId);
+  }
+
+  /// Elimina permanentemente un evento de la base de datos
+  Future<void> deleteEvent(String eventId) async {
+    final evNum = int.tryParse(eventId) ?? eventId;
+    await supabase.from('eventos').delete().eq('id', evNum);
+  }
+
+  /// Obtiene la lista de personas que confirmaron asistencia al evento
+  Future<List<Map<String, dynamic>>> fetchEventAttendees(String eventId) async {
+    try {
+      final evNum = int.tryParse(eventId) ?? eventId;
+      try {
+        final rows = await supabase
+            .from('favoritos')
+            .select('created_at, asistira, usuarios(id, nombre, email, ciudad)')
+            .eq('evento_id', evNum)
+            .eq('asistira', true)
+            .order('created_at', ascending: false);
+
+        final attendees = <Map<String, dynamic>>[];
+        for (final r in rows) {
+          final rawUser = r['usuarios'];
+          Map<String, dynamic>? user;
+          if (rawUser is Map<String, dynamic>) {
+            user = rawUser;
+          } else if (rawUser is List && rawUser.isNotEmpty && rawUser.first is Map) {
+            user = rawUser.first as Map<String, dynamic>;
+          }
+
+          if (user != null) {
+            attendees.add({
+              'id': user['id']?.toString() ?? '',
+              'name': user['nombre']?.toString() ?? 'Usuario',
+              'email': user['email']?.toString() ?? '',
+              'city': user['ciudad']?.toString() ?? '',
+              'confirmedAt': r['created_at'] != null
+                  ? DateTime.tryParse(r['created_at'].toString())?.toLocal()
+                  : null,
+            });
+          }
+        }
+        if (attendees.isNotEmpty || rows.isNotEmpty) {
+          return attendees;
+        }
+      } catch (innerError) {
+        debugPrint('Aviso: Intento de join directo en favoritos falló ($innerError). Probando fallback.');
+      }
+
+      // Fallback en 2 pasos si el join no está disponible en la vista de Supabase
+      final favRows = await supabase
+          .from('favoritos')
+          .select('usuario_id, created_at')
+          .eq('evento_id', evNum)
+          .eq('asistira', true);
+
+      if (favRows.isEmpty) return [];
+
+      final userIds = favRows
+          .map((r) => r['usuario_id'])
+          .where((id) => id != null)
+          .toList();
+
+      if (userIds.isEmpty) return [];
+
+      final userRows = await supabase
+          .from('usuarios')
+          .select('id, nombre, email, ciudad')
+          .inFilter('id', userIds);
+
+      final userMap = {for (final u in userRows) u['id']?.toString(): u};
+
+      final result = <Map<String, dynamic>>[];
+      for (final r in favRows) {
+        final uid = r['usuario_id']?.toString();
+        final u = userMap[uid];
+        if (u != null) {
+          result.add({
+            'id': u['id']?.toString() ?? '',
+            'name': u['nombre']?.toString() ?? 'Usuario',
+            'email': u['email']?.toString() ?? '',
+            'city': u['ciudad']?.toString() ?? '',
+            'confirmedAt': r['created_at'] != null
+                ? DateTime.tryParse(r['created_at'].toString())?.toLocal()
+                : null,
+          });
+        }
+      }
+      return result;
+    } catch (e) {
+      debugPrint('Error al obtener lista de asistentes: $e');
+      return [];
+    }
   }
 }

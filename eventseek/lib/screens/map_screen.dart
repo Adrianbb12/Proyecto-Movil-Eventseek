@@ -68,7 +68,19 @@ class _MapScreenState extends State<MapScreen> {
     super.dispose();
   }
 
-  String get _query => _search.text.trim().toLowerCase();
+  static String _normalize(String s) {
+    return s
+        .toLowerCase()
+        .replaceAll('á', 'a')
+        .replaceAll('é', 'e')
+        .replaceAll('í', 'i')
+        .replaceAll('ó', 'o')
+        .replaceAll('ú', 'u')
+        .replaceAll('ü', 'u')
+        .trim();
+  }
+
+  String get _query => _normalize(_search.text);
 
   List<String> get _categories =>
       (widget.events.map((e) => e.category).toSet().toList()..sort());
@@ -80,9 +92,10 @@ class _MapScreenState extends State<MapScreen> {
         .where((e) =>
             _filters.matches(e, widget.me) &&
             (q.isEmpty ||
-                e.name.toLowerCase().contains(q) ||
-                e.place.toLowerCase().contains(q) ||
-                e.category.toLowerCase().contains(q)))
+                _normalize(e.name).contains(q) ||
+                _normalize(e.place).contains(q) ||
+                _normalize(e.description).contains(q) ||
+                _normalize(e.category).contains(q)))
         .toList();
   }
 
@@ -189,11 +202,11 @@ class _MapScreenState extends State<MapScreen> {
               final sel = e == _selected;
               final catColor = EventCategoryHelper.getColor(e.category);
               final catIcon = EventCategoryHelper.getIcon(e.category);
-              final color = sel
-                  ? AppColors.cyan
-                  : e.trending
-                      ? AppColors.pink
-                      : catColor;
+              final color = sel ? AppColors.cyan : catColor;
+
+
+
+
               final size = sel ? 52.0 : 40.0;
               return Marker(
                 point: e.position,

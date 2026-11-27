@@ -8,6 +8,7 @@ import '../services/favorites_service.dart';
 import '../services/notification_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/animated_favorite_button.dart';
+import '../widgets/attendees_sheet.dart';
 import '../widgets/common_widgets.dart';
 import 'edit_event_screen.dart';
 
@@ -22,9 +23,12 @@ class EventDetailScreen extends StatefulWidget {
 
 class _EventDetailScreenState extends State<EventDetailScreen> {
   final _favoritesService = FavoritesService();
+  final _eventService = EventService();
   late EventModel _event;
   bool _togglingFav = false;
   bool _togglingAtt = false;
+  List<Map<String, dynamic>> _attendees = [];
+  bool _loadingAttendees = true;
 
   @override
   void initState() {
@@ -32,6 +36,16 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
     _event = widget.event;
     // Checamos si está por iniciar para asegurar notificaciones
     NotificationService().checkEventsStartingSoon([_event]);
+    _loadAttendees();
+  }
+
+  Future<void> _loadAttendees() async {
+    final list = await _eventService.fetchEventAttendees(_event.id);
+    if (!mounted) return;
+    setState(() {
+      _attendees = list;
+      _loadingAttendees = false;
+    });
   }
 
   Future<void> _toggleFavorite() async {
@@ -79,6 +93,10 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
 
     try {
       final isAtt = await _favoritesService.toggleAttendance(_event);
+      if (isAtt) {
+        NotificationService().checkUpcomingAttendanceEvents([_event]);
+      }
+      _loadAttendees();
       if (!mounted) return;
       setState(() {
         _event = _event.copyWith(
@@ -198,6 +216,10 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
 
                       // Información de precio y capacidad
                       _buildDetailsRow(),
+                      const SizedBox(height: 18),
+
+                      // Lista y sección de asistentes confirmados
+                      _buildAttendeesSection(),
                     ],
                   ),
                 ),
@@ -601,6 +623,244 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
               ],
             ),
           ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAttendeesSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: AppColors.cyan.withOpacity(0.15),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.people_alt,
+                  color: AppColors.cyan, size: 16),
+            ),
+            const SizedBox(width: 8),
+            const Text(
+              'Personas que asistirán',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: AppColors.cyan.withOpacity(0.18),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppColors.cyan.withOpacity(0.4)),
+              ),
+              child: Text(
+                '${_attendees.length}',
+                style: const TextStyle(
+                  color: AppColors.cyan,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            const Spacer(),
+            if (_attendees.length > 3)
+              TextButton(
+                onPressed: () => AttendeesSheet.show(context, _event),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                ),
+                child: const Text(
+                  'Ver todos',
+                  style: TextStyle(color: AppColors.cyan, fontSize: 12),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppColors.card,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: _loadingAttendees
+              ? const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(16),
+                    child: SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ),
+                )
+              : _attendees.isEmpty
+                  ? Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: AppColors.field,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: AppColors.border),
+                          ),
+                          child: const Icon(
+                            Icons.person_outline,
+                            size: 20,
+                            color: AppColors.textDim,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Aún no hay asistentes confirmados',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13,
+                                ),
+                              ),
+                              SizedBox(height: 2),
+                              Text(
+                                'Sé el primero en confirmar tu asistencia tocando el botón de abajo.',
+                                style: TextStyle(
+                                  color: AppColors.textDim,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    )
+                  : Column(
+                      children: [
+                        ..._attendees.take(3).map((att) {
+                          final name = att['name']?.toString() ?? 'Usuario';
+                          final city = att['city']?.toString() ?? '';
+                          final email = att['email']?.toString() ?? '';
+                          final initials = name.trim().isNotEmpty
+                              ? name
+                                  .trim()
+                                  .split(' ')
+                                  .take(2)
+                                  .map((p) => p.isNotEmpty ? p[0].toUpperCase() : '')
+                                  .join()
+                              : 'U';
+
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 36,
+                                  height: 36,
+                                  decoration: const BoxDecoration(
+                                    gradient: AppColors.gradient,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: Center(
+                                    child: Text(
+                                      initials,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        name,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      if (city.isNotEmpty || email.isNotEmpty)
+                                        Text(
+                                          city.isNotEmpty ? city : email,
+                                          style: const TextStyle(
+                                            color: AppColors.textDim,
+                                            fontSize: 11,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.cyan.withOpacity(0.12),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                        color: AppColors.cyan.withOpacity(0.3)),
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.check,
+                                          size: 11, color: AppColors.cyan),
+                                      SizedBox(width: 3),
+                                      Text(
+                                        'Asistirá',
+                                        style: TextStyle(
+                                          color: AppColors.cyan,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 10,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }),
+                        if (_attendees.length > 3) ...[
+                          const SizedBox(height: 6),
+                          const Divider(color: AppColors.border, height: 1),
+                          const SizedBox(height: 6),
+                          SizedBox(
+                            width: double.infinity,
+                            child: TextButton.icon(
+                              onPressed: () =>
+                                  AttendeesSheet.show(context, _event),
+                              icon: const Icon(Icons.people_outline,
+                                  size: 16, color: AppColors.cyan),
+                              label: Text(
+                                'Ver la lista completa de ${_attendees.length} asistentes',
+                                style: const TextStyle(
+                                  color: AppColors.cyan,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
         ),
       ],
     );

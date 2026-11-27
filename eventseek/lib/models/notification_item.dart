@@ -56,4 +56,34 @@ class NotificationItem {
     if (diff.inHours < 24) return 'Hace ${diff.inHours} h';
     return 'Hace ${diff.inDays} d';
   }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'eventId': eventId,
+      'eventName': eventName,
+      'title': title,
+      'message': message,
+      'type': type.name,
+      'timestamp': timestamp.toIso8601String(),
+      'isRead': isRead,
+    };
+  }
+
+  factory NotificationItem.fromJson(Map<String, dynamic> json) {
+    return NotificationItem(
+      id: json['id'] as String,
+      eventId: json['eventId'] as String?,
+      eventName: json['eventName'] as String? ?? 'Evento',
+      title: json['title'] as String? ?? 'Notificación',
+      message: json['message'] as String? ?? '',
+      type: NotificationType.values.firstWhere(
+        (t) => t.name == json['type'],
+        orElse: () => NotificationType.general,
+      ),
+      timestamp: DateTime.tryParse(json['timestamp'] as String? ?? '') ??
+          DateTime.now(),
+      isRead: json['isRead'] as bool? ?? false,
+    );
+  }
 }

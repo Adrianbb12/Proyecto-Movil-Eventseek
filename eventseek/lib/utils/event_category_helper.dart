@@ -16,7 +16,6 @@ class AppCategories {
   /// Chips para la barra de filtros en la pantalla de exploración
   static const List<String> exploreFilterChips = [
     'Todos',
-    'Destacados',
     'Fiestas',
     'Música',
     'Deportes',

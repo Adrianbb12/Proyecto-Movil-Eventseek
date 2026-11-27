@@ -219,7 +219,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         color: AppColors.textDim),
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute(
-                          builder: (_) => const MyEventsScreen()),
+                        builder: (_) =>
+                            const MyEventsScreen(showBackButton: true),
+                      ),
                     ),
                   ),
                 ),
